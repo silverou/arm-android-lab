@@ -1,0 +1,277 @@
+name: word
+
+# Hongen Shizi (com.hongen.app.word) capture lane: probe = memory dex/so dumps
+# for classlist construction; classdump = force-load all classes + full re-dump.
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "probe = dex/so memory dumps; classdump = force-load classes then re-dump dex"
+        type: choice
+        options:
+          - probe
+          - classdump
+        default: probe
+      gpu_mode:
+        description: "redroid gpu mode (guest = software/vulkan-pastel, host = host GL)"
+        type: choice
+        options:
+          - guest
+          - host
+        default: guest
+
+jobs:
+  capture:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: binder setup
+        run: |
+          set -x
+          sudo modprobe binder_linux devices="binder,hwbinder,vndbinder"
+          sudo mkdir -p /dev/binderfs
+          sudo mount -t binder binder /dev/binderfs
+          ls -la /dev/binderfs | head -8
+          command -v adb || timeout 150 bash -c 'sudo apt-get update -qq && sudo apt-get install -y -qq adb' || {
+            echo "apt adb unavailable, fetching static aarch64 build"
+            curl -sSL -m 240 -o /tmp/st.zip https://github.com/lzhiyong/android-sdk-tools/releases/download/35.0.2/android-sdk-tools-static-aarch64.zip
+            rm -rf /tmp/st && mkdir -p /tmp/st
+            python3 -c "import zipfile;zipfile.ZipFile('/tmp/st.zip').extractall('/tmp/st')"
+            ADB_BIN=$(find /tmp/st -name adb -type f | head -1)
+            echo "adb candidate: $ADB_BIN"
+            sudo install -m755 "$ADB_BIN" /usr/local/bin/adb
+          }
+          command -v adb; adb version | head -2
+          command -v xz
+          command -v python3
+          echo binder-ok
+
+      - name: redroid image pull
+        run: |
+          echo "start $(date -u +%T)"
+          timeout 480 sudo docker pull redroid/redroid:12.0.0-latest
+          echo "pulled $(date -u +%T)"
+
+      - name: redroid boot
+        run: |
+          set -x
+          echo "boot start $(date -u +%T)"
+          sudo docker rm -f redroid 2>/dev/null || true
+          sudo docker run -d --privileged --name redroid \
+            -v /dev/binderfs:/dev/binderfs \
+            -p 5555:5555 \
+            -p 5556:5555 \
+            -p 127.0.0.1:27042:27042 \
+            redroid/redroid:12.0.0-latest \
+            androidboot.redroid_gpu_mode=${{ inputs.gpu_mode }}
+          IP=$(sudo docker inspect -f '{{.NetworkSettings.IPAddress}}' redroid)
+          echo "bridge ip $IP"
+          adb kill-server || true
+          sleep 12
+          GUEST=0
+          GUEST_MODE=docker
+          ADB_SERIAL="$IP:5555"
+          READY='export PATH=/system/bin:/system/xbin:$PATH; service check package >/dev/null 2>&1 || exit 3; [ "$(getprop init.svc.surfaceflinger)" = running ] || exit 4; [ "$(getprop init.svc.zygote)" = running ] || exit 5; echo READY'
+          hits=0
+          for i in $(seq 1 48); do
+            ok=0
+            if sudo docker exec redroid /system/bin/sh -c "$READY" >/dev/null 2>&1; then
+              ok=1
+            fi
+            if [ "$ok" = "1" ]; then hits=$((hits+1)); else hits=0; fi
+            if [ "$hits" -ge 2 ]; then
+              GUEST=1
+              echo "READY stable after $((i*5))s mode=$GUEST_MODE"
+              break
+            fi
+            sleep 5
+          done
+          sudo docker exec redroid /system/bin/sh -c 'export PATH=/system/bin:$PATH; echo boot_completed=$(getprop sys.boot_completed); echo zygote=$(getprop init.svc.zygote); echo surfaceflinger=$(getprop init.svc.surfaceflinger)' 2>/dev/null || true
+          se=$(sudo docker exec redroid /system/bin/getenforce 2>/dev/null || true)
+          echo "selinux=$se"
+          if [ "$se" = "Enforcing" ]; then
+            sudo docker exec redroid /system/bin/setenforce 0 || true
+          fi
+          adb devices || true
+          {
+            echo "GUEST_MODE=$GUEST_MODE"
+            echo "ADB_SERIAL=$ADB_SERIAL"
+            echo "BRIDGE_IP=$IP"
+            echo "FRIDA_DEVICE=$IP:27042"
+          } >> "$GITHUB_ENV"
+          echo "GUEST_MODE=$GUEST_MODE"
+          if [ "$GUEST" != "1" ]; then
+            echo "framework never became stable; guest boot stalled"
+            exit 1
+          fi
+          echo "boot done $(date -u +%T)"
+
+      - name: download payload
+        run: |
+          curl -sL -o app.apk "https://github.com/silverou/arm-android-lab/releases/download/word-v1/com.hongen.app.word_4.5.4.apk"
+          ls -la app.apk
+          sha256sum app.apk
+
+      - name: install app
+        run: |
+          set -x
+          if [ "$GUEST_MODE" = "adb" ]; then
+            adb -s "$ADB_SERIAL" push app.apk /data/local/tmp/app.apk
+          else
+            sudo docker cp app.apk redroid:/data/local/tmp/app.apk
+          fi
+          out=$(tools/gx.sh "pm install -r -g /data/local/tmp/app.apk" 2>&1 | tail -5)
+          echo "$out"
+          echo "$out" | grep -a Success
+          tools/gx.sh "pm path com.hongen.app.word"
+
+      - name: frida setup
+        run: |
+          set -x
+          curl -sL -o fs.xz "https://github.com/frida/frida/releases/download/17.24.3/frida-server-17.24.3-android-arm64.xz"
+          xz -d fs.xz
+          sudo docker cp fs redroid:/data/local/tmp/.logd_helper
+          sudo docker cp tools/frida_launch.sh redroid:/data/local/tmp/frida_launch.sh
+          sudo docker cp tools/bridge_v66.js redroid:/data/local/tmp/v66.js
+          sudo docker exec redroid /system/bin/sh -c 'chmod 755 /data/local/tmp/.logd_helper /data/local/tmp/frida_launch.sh; chmod 644 /data/local/tmp/v66.js'
+          # root is required for zygote spawn gating; adbd env (proven sufficient) is inherited
+          sudo docker exec -d redroid /system/bin/sh /data/local/tmp/frida_launch.sh
+          sleep 3
+          echo "--- frida-server process ---"
+          sudo docker exec redroid /system/bin/sh -c 'ps -A -o USER,PID,NAME 2>/dev/null | grep -a logd_helper || ps -A | grep -a logd_helper || echo NOT_RUNNING'
+          PORT_OK=""
+          for i in $(seq 1 15); do
+            if timeout 2 bash -c "exec 3<>/dev/tcp/$BRIDGE_IP/27042" 2>/dev/null; then
+              PORT_OK="$BRIDGE_IP:27042"; break
+            fi
+            if timeout 2 bash -c "exec 3<>/dev/tcp/127.0.0.1/27042" 2>/dev/null; then
+              PORT_OK="127.0.0.1:27042"; break
+            fi
+            sleep 2
+          done
+          if [ -z "$PORT_OK" ]; then
+            echo "frida-server port never opened; diagnostics:"
+            tools/gx.sh "logcat -d -v time" 2>/dev/null | grep -a "logd_helper\|frida" | tail -25 || true
+            exit 1
+          fi
+          echo "FRIDA_DEVICE=$PORT_OK" >> "$GITHUB_ENV"
+          echo "frida listening on $PORT_OK"
+          python3 -m pip install -q --break-system-packages frida==17.24.3
+          echo "frida ready"
+
+      - name: privacy accept then probe
+        if: ${{ inputs.mode == 'probe' }}
+        run: |
+          set -x
+          PKG=com.hongen.app.word
+          ACT=org.cocos2dx.lua.AppActivity
+          tools/gx.sh "input keyevent 224" || true
+          tools/gx.sh "wm dismiss-keyguard" || true
+          tools/gx.sh "settings put system screen_off_timeout 2147483647" || true
+          tools/gx.sh "svc power stayon true" || true
+          tools/gx.sh "logcat -c" || true
+          tools/gx.sh "am start -n $PKG/$ACT" || true
+          # accept privacy dialog by text (同意*) via uiautomator, max 10 rounds
+          for i in $(seq 1 10); do
+            sleep 4
+            tools/gx.sh "uiautomator dump /data/local/tmp/u.xml" >/dev/null 2>&1 || true
+            sudo docker exec redroid /system/bin/cat /data/local/tmp/u.xml > u.xml 2>/dev/null || true
+            python3 - <<'PY' || true
+          import re, subprocess, sys
+          try:
+              d = open('u.xml', encoding='utf-8').read()
+          except Exception:
+              sys.exit(0)
+          hit = False
+          for tag in re.findall(r'<node[^>]*>', d):
+              mt = re.search(r'text="([^"]*)"', tag)
+              mb = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', tag)
+              if not (mt and mb):
+                  continue
+              t = mt.group(1)
+              if '同意' in t and '不允许' not in t:
+                  x1, y1, x2, y2 = map(int, mb.groups())
+                  cx, cy = (x1 + x2) // 2, (y1 + y2) // 2
+                  print('tap', t, cx, cy, flush=True)
+                  subprocess.run(['tools/gx.sh', 'input tap %d %d' % (cx, cy)])
+                  hit = True
+                  break
+          sys.exit(0 if hit else 0)
+          PY
+          done
+          sleep 20
+          tools/gx.sh "am force-stop $PKG" || true
+          echo "--- probe run (hide + bridge_v66 + dex_probe + so_dump) ---"
+          rm -f hook_probe.txt
+          PKG=$PKG FRIDA_DEVICE="$FRIDA_DEVICE" timeout 240 python3 tools/run_classload.py 180 tools/hide_word.js "tools/bridge_v66.js=/data/local/tmp/v66.js" tools/dex_probe_word.js tools/so_dump_word.js > hook_probe.txt 2>&1 || true
+          tail -60 hook_probe.txt || true
+          rm -rf dexdump_out sodump_out && mkdir -p dexdump_out sodump_out
+          for f in $(sudo docker exec redroid /system/bin/sh -c 'ls /data/user/0/com.hongen.app.word/files/dexdump_*.bin 2>/dev/null' || true); do
+            b=$(basename "$f")
+            sudo docker exec redroid /system/bin/cat "$f" > "dexdump_out/$b" 2>/dev/null || true
+          done
+          for f in $(sudo docker exec redroid /system/bin/sh -c 'ls /data/user/0/com.hongen.app.word/files/sodump_*.bin 2>/dev/null' || true); do
+            b=$(basename "$f")
+            sudo docker exec redroid /system/bin/cat "$f" > "sodump_out/$b" 2>/dev/null || true
+          done
+          ls -la dexdump_out | head -20 || true
+          ls -la sodump_out | head -20 || true
+          tools/gx.sh "logcat -d -v time" > logcat_word_probe.txt 2>/dev/null || true
+          grep -aE "0xdead|Fatal signal" logcat_word_probe.txt | tail -8 || true
+          tools/gx.sh "am force-stop $PKG" || true
+
+      - name: classdump run
+        if: ${{ inputs.mode == 'classdump' }}
+        run: |
+          set -x
+          PKG=com.hongen.app.word
+          tools/gx.sh "input keyevent 224" || true
+          tools/gx.sh "wm dismiss-keyguard" || true
+          tools/gx.sh "svc power stayon true" || true
+          tools/gx.sh "logcat -c" || true
+          tools/gx.sh "am force-stop $PKG" || true
+          npm init -y >/dev/null 2>&1 || true
+          npm i --no-audit --no-fund --no-save frida-compile frida-java-bridge >/dev/null 2>&1 || true
+          npx frida-compile tools/classload_dump_word.js -o classload.js || exit 1
+          python3 tools/strip_bundle.py classload.js
+          ls -la classload.js
+          sudo docker cp tools/classlist_word.txt redroid:/data/local/tmp/classlist.txt
+          sudo docker cp classload.js redroid:/data/local/tmp/classload.js
+          PKG=$PKG FRIDA_DEVICE="$FRIDA_DEVICE" timeout 400 python3 tools/run_classload.py 340 tools/hide_word.js "tools/bridge_v66.js=/data/local/tmp/v66.js" classload.js > hook_classload.txt 2>&1 || true
+          tail -50 hook_classload.txt || true
+          rm -rf dexdump_out && mkdir -p dexdump_out
+          for f in $(sudo docker exec redroid /system/bin/sh -c 'ls /data/user/0/com.hongen.app.word/files/dexdump_*.bin 2>/dev/null' || true); do
+            b=$(basename "$f")
+            sudo docker exec redroid /system/bin/cat "$f" > "dexdump_out/$b" 2>/dev/null || true
+          done
+          ls -la dexdump_out | head -20 || true
+          tools/gx.sh "logcat -d -v time" > logcat_classdump.txt 2>/dev/null || true
+          grep -aE "0xdead|Fatal signal" logcat_classdump.txt | tail -8 || true
+          tools/gx.sh "am force-stop $PKG" || true
+
+      - name: upload artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: word-out
+          path: |
+            dexdump_out
+            sodump_out
+            hook_probe.txt
+            hook_classload.txt
+            logcat_word_probe.txt
+            logcat_classdump.txt
+            u.xml
+          if-no-files-found: warn
+
+      - name: cleanup
+        if: always()
+        run: sudo docker rm -f redroid 2>/dev/null || true
