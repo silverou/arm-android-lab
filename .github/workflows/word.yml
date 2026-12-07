@@ -180,6 +180,11 @@ jobs:
           tools/gx.sh "settings put system screen_off_timeout 2147483647" || true
           tools/gx.sh "svc power stayon true" || true
           tools/gx.sh "logcat -c" || true
+          # run the plain (no-frida) start under strace via the zygote wrap
+          # hook: captures the full syscall evidence trail before the
+          # 0xdead2003 kill. stderr->file, survives the crash.
+          tools/gx.sh "which strace || ls /system/xbin/strace /system/bin/strace" || true
+          tools/gx.sh "setprop wrap.$PKG 'strace -f -tt -s 128 -o /data/local/tmp/tr2003.txt'"
           tools/gx.sh "am start -n $PKG/$ACT" || true
           # accept privacy dialog by text (同意*) via uiautomator, max 10 rounds
           for i in $(seq 1 10); do
@@ -210,6 +215,9 @@ jobs:
           PY
           done
           sleep 20
+          sudo docker exec redroid /system/bin/cat /data/local/tmp/tr2003.txt > tr2003.txt 2>/dev/null || true
+          ls -la tr2003.txt || true
+          tools/gx.sh "setprop wrap.$PKG ''" || true
           tools/gx.sh "am force-stop $PKG" || true
           echo "--- probe run (hide + bridge_v66 + dex_probe + so_dump) ---"
           rm -f hook_probe.txt
@@ -280,6 +288,7 @@ jobs:
             hook_classload.txt
             logcat_word_probe.txt
             logcat_classdump.txt
+            tr2003.txt
             tombstones_word
             u.xml
           if-no-files-found: warn
