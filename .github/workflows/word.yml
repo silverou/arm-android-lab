@@ -140,7 +140,7 @@ jobs:
           xz -d fs.xz
           sudo docker cp fs redroid:/data/local/tmp/.logd_helper
           sudo docker cp tools/frida_launch.sh redroid:/data/local/tmp/frida_launch.sh
-          sudo docker cp tools/bridge_v66.js redroid:/data/local/tmp/v66.js
+          sudo docker cp tools/bridge_word.js redroid:/data/local/tmp/v66.js
           sudo docker exec redroid /system/bin/sh -c 'chmod 755 /data/local/tmp/.logd_helper /data/local/tmp/frida_launch.sh; chmod 644 /data/local/tmp/v66.js'
           # root is required for zygote spawn gating; adbd env (proven sufficient) is inherited
           sudo docker exec -d redroid /system/bin/sh /data/local/tmp/frida_launch.sh
@@ -211,7 +211,7 @@ jobs:
           tools/gx.sh "am force-stop $PKG" || true
           echo "--- probe run (hide + bridge_v66 + dex_probe + so_dump) ---"
           rm -f hook_probe.txt
-          PKG=$PKG FRIDA_DEVICE="$FRIDA_DEVICE" timeout 240 python3 tools/run_classload.py 180 tools/hide_word.js "tools/bridge_v66.js=/data/local/tmp/v66.js" tools/dex_probe_word.js tools/so_dump_word.js > hook_probe.txt 2>&1 || true
+          PKG=$PKG FRIDA_DEVICE="$FRIDA_DEVICE" timeout 240 python3 tools/run_classload.py 180 tools/hide_word.js "tools/bridge_word.js=/data/local/tmp/v66.js" tools/dex_probe_word.js tools/so_dump_word.js > hook_probe.txt 2>&1 || true
           tail -60 hook_probe.txt || true
           rm -rf dexdump_out sodump_out && mkdir -p dexdump_out sodump_out
           for f in $(sudo docker exec redroid /system/bin/sh -c 'ls /data/user/0/com.hongen.app.word/files/dexdump_*.bin 2>/dev/null' || true); do
@@ -226,6 +226,11 @@ jobs:
           ls -la sodump_out | head -20 || true
           tools/gx.sh "logcat -d -v time" > logcat_word_probe.txt 2>/dev/null || true
           grep -aE "0xdead|Fatal signal" logcat_word_probe.txt | tail -8 || true
+          rm -rf tombstones_word && mkdir -p tombstones_word
+          for f in $(sudo docker exec redroid /system/bin/sh -c 'ls /data/tombstones/tombstone_* 2>/dev/null' || true); do
+            sudo docker exec redroid /system/bin/cat "$f" > "tombstones_word/$(basename "$f")" 2>/dev/null || true
+          done
+          ls -la tombstones_word | head || true
           tools/gx.sh "am force-stop $PKG" || true
 
       - name: classdump run
@@ -245,7 +250,7 @@ jobs:
           ls -la classload.js
           sudo docker cp tools/classlist_word.txt redroid:/data/local/tmp/classlist.txt
           sudo docker cp classload.js redroid:/data/local/tmp/classload.js
-          PKG=$PKG FRIDA_DEVICE="$FRIDA_DEVICE" timeout 400 python3 tools/run_classload.py 340 tools/hide_word.js "tools/bridge_v66.js=/data/local/tmp/v66.js" classload.js > hook_classload.txt 2>&1 || true
+          PKG=$PKG FRIDA_DEVICE="$FRIDA_DEVICE" timeout 400 python3 tools/run_classload.py 340 tools/hide_word.js "tools/bridge_word.js=/data/local/tmp/v66.js" classload.js > hook_classload.txt 2>&1 || true
           tail -50 hook_classload.txt || true
           rm -rf dexdump_out && mkdir -p dexdump_out
           for f in $(sudo docker exec redroid /system/bin/sh -c 'ls /data/user/0/com.hongen.app.word/files/dexdump_*.bin 2>/dev/null' || true); do
@@ -255,6 +260,10 @@ jobs:
           ls -la dexdump_out | head -20 || true
           tools/gx.sh "logcat -d -v time" > logcat_classdump.txt 2>/dev/null || true
           grep -aE "0xdead|Fatal signal" logcat_classdump.txt | tail -8 || true
+          rm -rf tombstones_word && mkdir -p tombstones_word
+          for f in $(sudo docker exec redroid /system/bin/sh -c 'ls /data/tombstones/tombstone_* 2>/dev/null' || true); do
+            sudo docker exec redroid /system/bin/cat "$f" > "tombstones_word/$(basename "$f")" 2>/dev/null || true
+          done
           tools/gx.sh "am force-stop $PKG" || true
 
       - name: upload artifacts
@@ -269,6 +278,7 @@ jobs:
             hook_classload.txt
             logcat_word_probe.txt
             logcat_classdump.txt
+            tombstones_word
             u.xml
           if-no-files-found: warn
 
