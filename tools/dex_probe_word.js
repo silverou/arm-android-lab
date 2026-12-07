@@ -111,9 +111,11 @@ function javaLane() {
 }
 
 var tick = 0;
+dumpDexRanges();
+javaLane();
 var poll = setInterval(function () {
   tick++;
-  if (tick === 4 || tick === 12 || tick === 30) dumpDexRanges();
-  if (tick >= 6) javaLane();
-  if (tick > 70) clearInterval(poll);
-}, 1200);
+  dumpDexRanges();
+  if (tick >= 2) javaLane();
+  if (tick > 60) clearInterval(poll);
+}, 400);
