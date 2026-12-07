@@ -211,7 +211,7 @@ jobs:
           tools/gx.sh "am force-stop $PKG" || true
           echo "--- probe run (hide + bridge_v66 + dex_probe + so_dump) ---"
           rm -f hook_probe.txt
-          PKG=$PKG FRIDA_DEVICE="$FRIDA_DEVICE" timeout 240 python3 tools/run_classload.py 180 tools/hide_word.js "tools/bridge_word.js=/data/local/tmp/v66.js" tools/sysprobe_word.js tools/dex_probe_word.js tools/so_dump_word.js > hook_probe.txt 2>&1 || true
+          PKG=$PKG FRIDA_DEVICE="$FRIDA_DEVICE" timeout 240 python3 tools/run_classload.py 180 tools/hide_word.js "tools/bridge_word.js=/data/local/tmp/v66.js" tools/fakecomm_word.js tools/sysprobe_word.js tools/dex_probe_word.js tools/so_dump_word.js > hook_probe.txt 2>&1 || true
           tail -60 hook_probe.txt || true
           rm -rf dexdump_out sodump_out && mkdir -p dexdump_out sodump_out
           for f in $(sudo docker exec redroid /system/bin/sh -c 'ls /data/user/0/com.hongen.app.word/files/dexdump_*.bin 2>/dev/null' || true); do
