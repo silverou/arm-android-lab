@@ -23,20 +23,7 @@ var writeF = new NativeFunction(Module.getGlobalExportByName('write'), 'long', [
 var closeF = new NativeFunction(Module.getGlobalExportByName('close'), 'int', ['int']);
 var readF = new NativeFunction(Module.getGlobalExportByName('read'), 'long', ['int', 'pointer', 'long']);
 
-TARGET = (function () {
-  try {
-    var fd = openF(Memory.allocUtf8String('/proc/self/comm'), 0, 0);
-    if (fd < 0) return TARGET;
-    var buf = Memory.alloc(64);
-    var n = Number(readF(fd, buf, 63));
-    closeF(fd);
-    if (n <= 0) return TARGET;
-    var s = (buf.readUtf8String(n) || '').replace(/\s+$/, '');
-    return s.length > 0 ? s : TARGET;
-  } catch (e) {
-    return TARGET;
-  }
-})();
+TARGET = 'hongen.app.word'; // last15 of com.hongen.app.word; /proc/self/comm is unreliable under frida spawn
 
 function scrub() {
   var renamed = 0;
