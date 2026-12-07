@@ -68,7 +68,7 @@ jobs:
           GUEST=0
           GUEST_MODE=docker
           READY='export PATH=/system/bin:/system/xbin:$PATH; service check package >/dev/null 2>&1 || exit 3; [ "$(getprop init.svc.surfaceflinger)" = running ] || exit 4; [ "$(getprop init.svc.zygote)" = running ] || exit 5; echo READY'
-          for attempt in 1 2 3; do
+          for attempt in 1 2; do
             sudo docker rm -f redroid 2>/dev/null || true
             sudo docker run -d --privileged --name redroid \
               -v /dev/binderfs:/dev/binderfs \
@@ -82,7 +82,7 @@ jobs:
             echo "attempt $attempt bridge ip $IP"
             sleep 12
             hits=0
-            for i in $(seq 1 48); do
+            for i in $(seq 1 96); do
               if sudo docker exec redroid /system/bin/sh -c "$READY" >/dev/null 2>&1; then hits=$((hits+1)); else hits=0; fi
               if [ "$hits" -ge 2 ]; then
                 GUEST=1
