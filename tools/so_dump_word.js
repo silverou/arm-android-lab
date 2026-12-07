@@ -71,11 +71,11 @@ function tryAll() {
   }
 }
 
-// dump soon after cocos shows up (scripts already decrypted at that point)
+// dump immediately and often: word's shell kills the process ~1s in (0xdead5019)
 var tries = 0;
+tryAll();
 var poll = setInterval(function () {
   tries++;
   tryAll();
-  if (tries === 10 || tries === 30) tryAll(); // re-dump late-arriving libs
   if (tries > 60) clearInterval(poll);
-}, 900);
+}, 300);
