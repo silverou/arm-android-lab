@@ -34,7 +34,8 @@ def connect(addr, tries=20):
 
 
 def spawn_app(dev):
-    attempts = [["com.ihuman.pinyin"], ["com.ihuman.pinyin/org.cocos2dx.lua.AppActivity"]]
+    pkg = os.environ.get("PKG", "com.ihuman.pinyin")
+    attempts = [[pkg], [pkg + "/org.cocos2dx.lua.AppActivity"]]
     last = None
     for prog in attempts:
         for i in range(3):
@@ -47,7 +48,7 @@ def spawn_app(dev):
                 print("SPAWN_RETRY", prog, i, str(e)[:200], flush=True)
                 try:
                     subprocess.run(["sudo", "docker", "exec", "redroid",
-                                    "/system/bin/am", "force-stop", "com.ihuman.pinyin"],
+                                    "/system/bin/am", "force-stop", pkg],
                                    timeout=30)
                 except Exception:
                     pass
