@@ -180,11 +180,15 @@ jobs:
           tools/gx.sh "settings put system screen_off_timeout 2147483647" || true
           tools/gx.sh "svc power stayon true" || true
           tools/gx.sh "logcat -c" || true
-          # run the plain (no-frida) start under strace via the zygote wrap
-          # hook: captures the full syscall evidence trail before the
-          # 0xdead2003 kill. stderr->file, survives the crash.
-          tools/gx.sh "which strace || ls /system/xbin/strace /system/bin/strace" || true
-          tools/gx.sh "setprop wrap.$PKG 'strace -f -tt -s 128 -o /data/local/tmp/tr2003.txt'"
+          # evidence trail for the 0xdead2003 kill: trace zygote (host-side
+          # ptrace; guest image has no strace) with -f so forked app syscalls
+          # are captured. %file,%process keeps volume sane.
+          command -v strace >/dev/null || sudo apt-get install -y -qq strace || true
+          ZP=$(sudo docker top redroid | awk '/zygote/ {print $2; exit}')
+          echo "zygote host pid=$ZP"
+          sudo strace -f -p "$ZP" -e trace=%file,%process -s 128 -tt -o tr2003.txt &
+          STRACE_PID=$!
+          sleep 2
           tools/gx.sh "am start -n $PKG/$ACT" || true
           # accept privacy dialog by text (同意*) via uiautomator, max 10 rounds
           for i in $(seq 1 10); do
@@ -215,9 +219,9 @@ jobs:
           PY
           done
           sleep 20
-          sudo docker exec redroid /system/bin/cat /data/local/tmp/tr2003.txt > tr2003.txt 2>/dev/null || true
+          sudo kill $STRACE_PID 2>/dev/null || true
+          sleep 1
           ls -la tr2003.txt || true
-          tools/gx.sh "setprop wrap.$PKG ''" || true
           tools/gx.sh "am force-stop $PKG" || true
           echo "--- probe run (hide + bridge_v66 + dex_probe + so_dump) ---"
           rm -f hook_probe.txt
