@@ -38,24 +38,14 @@ function scrub() {
   if (renamed) send({ ev: 'scrubbed', n: renamed });
 }
 
-// force every future PR_SET_NAME to the uniform name; also force the shell's
-// custom prctl probe (op 1499557217) to return 0, it is the last call before
-// the 0xdead poison jump on both plain and frida paths.
-var CUSTOM_OP = 1499557217;
+// force every future PR_SET_NAME to the uniform name
 try {
   var prctlP = Module.getGlobalExportByName('prctl');
   var uniform = Memory.allocUtf8String(TARGET);
   Interceptor.attach(prctlP, {
     onEnter: function (a) {
       try {
-        this.opt = a[0].toInt32();
-        if (this.opt === 15) a[2] = uniform; // PR_SET_NAME
-        if (this.opt === CUSTOM_OP) send({ ev: 'custom_prctl' });
-      } catch (e) {}
-    },
-    onLeave: function (r) {
-      try {
-        if (this.opt === CUSTOM_OP) r.replace(0);
+        if (a[0].toInt32() === 15) a[2] = uniform; // PR_SET_NAME
       } catch (e) {}
     }
   });
