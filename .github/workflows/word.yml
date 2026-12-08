@@ -208,7 +208,10 @@ jobs:
           # Comm-filtered file opens + key syscalls of the app process.
           command -v bpftrace >/dev/null || sudo apt-get install -y -qq bpftrace || true
           sudo bpftrace -e '
-            tracepoint:file:file_open /comm=="hongen.app.word"/ { printf("%d f %s\n", pid, str(args.filename)); }
+            tracepoint:syscalls:sys_enter_openat /comm=="hongen.app.word"/ { printf("%d openat %s\n", pid, str(args.filename)); }
+            tracepoint:syscalls:sys_enter_open /comm=="hongen.app.word"/ { printf("%d open %s\n", pid, str(args.filename)); }
+            tracepoint:syscalls:sys_enter_openat2 /comm=="hongen.app.word"/ { printf("%d openat2 %s\n", pid, str(args.filename)); }
+            tracepoint:syscalls:sys_enter_newfstatat /comm=="hongen.app.word"/ { printf("%d newfstatat %s\n", pid, str(args.filename)); }
             tracepoint:syscalls:sys_enter_getdents64 /comm=="hongen.app.word"/ { printf("%d getdents64\n", pid); }
             tracepoint:syscalls:sys_enter_readlinkat /comm=="hongen.app.word"/ { printf("%d readlink %s\n", pid, str(args.filename)); }
             tracepoint:syscalls:sys_enter_access /comm=="hongen.app.word"/ { printf("%d access %s\n", pid, str(args.filename)); }
