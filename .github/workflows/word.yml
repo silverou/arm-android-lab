@@ -346,6 +346,7 @@ jobs:
           path: |
             dexdump_out
             sodump_out
+            ss_out
             hook_probe.txt
             hook_classload.txt
             logcat_word_probe.txt
