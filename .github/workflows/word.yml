@@ -264,8 +264,13 @@ jobs:
           PY
           done
           sleep 20
-          # bpftrace keeps running through the frida probe phase so BOTH the
-          # plain 0xdead2003 path and the frida 0xdead5019 path are captured.
+          # stop bpftrace before the frida phase: running it through frida
+          # perturbs startup timing (AM start-timeout hangs, SIGSEGV instead
+          # of the usual SIGBUS). The plain-path evidence is already captured;
+          # the frida phase must match the runs that reached files/.ss write.
+          sudo kill $BT_PID 2>/dev/null || true
+          sleep 2
+          ls -la tr2003.txt || true
           tools/gx.sh "am force-stop $PKG" || true
           echo "--- probe run (hide + bridge_v66 + dex_probe + so_dump) ---"
           rm -f hook_probe.txt
