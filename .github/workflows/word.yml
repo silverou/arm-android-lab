@@ -263,10 +263,8 @@ jobs:
           PY
           done
           sleep 20
-          sudo kill $BT_PID 2>/dev/null || true
-          sleep 2
-          ls -la tr2003.txt || true
-          head -5 tr2003.txt || true
+          # bpftrace keeps running through the frida probe phase so BOTH the
+          # plain 0xdead2003 path and the frida 0xdead5019 path are captured.
           tools/gx.sh "am force-stop $PKG" || true
           echo "--- probe run (hide + bridge_v66 + dex_probe + so_dump) ---"
           rm -f hook_probe.txt
@@ -283,6 +281,10 @@ jobs:
           done
           ls -la dexdump_out | head -20 || true
           ls -la sodump_out | head -20 || true
+          sudo kill $BT_PID 2>/dev/null || true
+          sleep 2
+          ls -la tr2003.txt || true
+          wc -l tr2003.txt || true
           tools/gx.sh "logcat -d -v time" > logcat_word_probe.txt 2>/dev/null || true
           grep -aE "0xdead|Fatal signal" logcat_word_probe.txt | tail -8 || true
           rm -rf tombstones_word && mkdir -p tombstones_word
