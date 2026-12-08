@@ -47,13 +47,55 @@ try {
       try {
         var op = a[0].toInt32();
         if (op === 15) a[2] = uniform; // PR_SET_NAME
-        if (op === 1499557217) send({ ev: 'custom_prctl' });
+        if (op === 1499557217) {
+          send({ ev: 'custom_prctl',
+                 ra: this.returnAddress ? this.returnAddress.toString() : '?',
+                 a1: a[1].toString(), a2: a[2].toString(),
+                 tid: Process.getCurrentThreadId() });
+          // peek at pointer-like args for the expected return/magic structure
+          try {
+            var p1 = a[1];
+            if (p1.compare(ptr(0x10000)) > 0) {
+              var bytes = new Uint8Array(p1.readByteArray(64));
+              send({ ev: 'custom_arg2_mem', hex: Array.from(bytes).map(function(b){return ('0'+b.toString(16)).slice(-2);}).join('') });
+            }
+          } catch (e) {}
+        }
       } catch (e) {}
     }
   });
   send({ ev: 'prctl_hooked' });
 } catch (e) {
   send({ ev: 'prctl_err', e: String(e) });
+}
+
+// the shell issues its custom prctl through libc syscall(), not prctl()
+try {
+  var syscallP = Module.getGlobalExportByName('syscall');
+  Interceptor.attach(syscallP, {
+    onEnter: function (a) {
+      try {
+        var nr = a[0].toInt32();
+        var arg1 = a[1];
+        if (arg1.toUInt32() === 1499557217) {
+          send({ ev: 'custom_syscall', nr: nr,
+                 ra: this.returnAddress ? this.returnAddress.toString() : '?',
+                 a2: a[2].toString(), a3: a[3].toString(),
+                 tid: Process.getCurrentThreadId() });
+          try {
+            var pb = a[2];
+            if (pb.compare(ptr(0x10000)) > 0) {
+              var mem = new Uint8Array(pb.readByteArray(64));
+              send({ ev: 'custom_mem', hex: Array.from(mem).map(function(b){return ('0'+b.toString(16)).slice(-2);}).join('') });
+            }
+          } catch (e2) {}
+        }
+      } catch (e) {}
+    }
+  });
+  send({ ev: 'syscall_hooked' });
+} catch (e) {
+  send({ ev: 'syscall_err', e: String(e) });
 }
 
 scrub();
