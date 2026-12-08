@@ -71,12 +71,13 @@ jobs:
           # 64-only init.zygote64.rc. Word is arm64-only so nothing is lost.
           echo "--- zygote rc inventory ---"
           sudo docker run --rm --entrypoint ls redroid/redroid:12.0.0-latest /system/etc/init/hw/ || true
+          sudo docker run --rm --entrypoint sh redroid/redroid:12.0.0-latest -c 'grep -r ro.zygote /system /vendor /odm /product /system_ext /default.prop 2>/dev/null | head -10' || true
           REDROID_IMG=redroid/redroid:12.0.0-latest
           CID=$(sudo docker create redroid/redroid:12.0.0-latest)
           PATCHED=0
-          for f in /system/build.prop /vendor/build.prop /odm/build.prop /product/build.prop /system_ext/build.prop /default.prop; do
-            if sudo docker cp "$CID:$f" /tmp/p.prop 2>/dev/null && grep -q "^ro.zygote=" /tmp/p.prop; then
-              sudo sed -i "s/^ro.zygote=.*/ro.zygote=zygote64/" /tmp/p.prop
+          for f in /system/build.prop /vendor/build.prop /odm/build.prop /product/build.prop /system_ext/build.prop /default.prop /system/etc/prop.default; do
+            if sudo docker cp "$CID:$f" /tmp/p.prop 2>/dev/null && grep -q "ro.zygote" /tmp/p.prop; then
+              sudo sed -i "s/ro.zygote=[a-z0-9_]*/ro.zygote=zygote64/" /tmp/p.prop
               sudo docker cp /tmp/p.prop "$CID:$f" && PATCHED=$((PATCHED+1))
               echo "patched ro.zygote in $f"
             fi
