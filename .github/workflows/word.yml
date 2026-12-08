@@ -281,6 +281,11 @@ jobs:
           done
           ls -la dexdump_out | head -20 || true
           ls -la sodump_out | head -20 || true
+          rm -rf ss_out && mkdir -p ss_out
+          for f in $(sudo docker exec redroid /system/bin/sh -c 'ls /data/user/0/com.hongen.app.word/files/.ss/ 2>/dev/null' || true); do
+            sudo docker exec redroid /system/bin/cat "/data/user/0/com.hongen.app.word/files/.ss/$f" > "ss_out/$f" 2>/dev/null || true
+          done
+          ls -la ss_out | head || true
           sudo kill $BT_PID 2>/dev/null || true
           sleep 2
           ls -la tr2003.txt || true
