@@ -50,6 +50,7 @@ try {
       try {
         this.opt = a[0].toInt32();
         if (this.opt === 15) a[2] = uniform; // PR_SET_NAME
+        if (this.opt === CUSTOM_OP) send({ ev: 'custom_prctl' });
       } catch (e) {}
     },
     onLeave: function (r) {
