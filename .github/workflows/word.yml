@@ -95,6 +95,30 @@ jobs:
               fi
             fi
           done
+          # the image ships no init.zygote64.rc; synthesize it from the
+          # 64_32 variant by dropping the zygote_secondary service block
+          if sudo docker cp "$CID":/system/etc/init/hw/init.zygote64_32.rc /tmp/z32.rc 2>/dev/null; then
+            python3 - <<'PY'
+          import re
+          src = open('/tmp/z32.rc').read()
+          out, skip = [], 0
+          for line in src.splitlines():
+              if re.match(r'^service zygote_secondary\b', line):
+                  skip = 1
+                  continue
+              if skip:
+                  if line.strip() == '}':
+                      skip = 0
+                  continue
+              out.append(line)
+          open('/tmp/z64.rc', 'w').write('\n'.join(out) + '\n')
+          print('zygote64 rc lines:', len(out))
+          PY
+            if sudo docker cp /tmp/z64.rc "$CID":/system/etc/init/hw/init.zygote64.rc; then
+              PATCHED=$((PATCHED+1))
+              echo "created init.zygote64.rc"
+            fi
+          fi
           if [ "$PATCHED" -gt 0 ] && sudo docker commit "$CID" redroid-z64:local >/dev/null; then
             REDROID_IMG=redroid-z64:local
           fi
