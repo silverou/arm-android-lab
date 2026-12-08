@@ -207,9 +207,10 @@ jobs:
           # ptrace, so TracerPid stays 0 and the shell runs its normal path).
           # Comm-filtered file opens + key syscalls of the app process.
           command -v bpftrace >/dev/null || sudo apt-get install -y -qq bpftrace || true
+          sudo bpftrace -l 'tracepoint:syscalls:*' > tp_list.txt 2>/dev/null || true
+          wc -l tp_list.txt || true
           sudo bpftrace -e '
             tracepoint:syscalls:sys_enter_openat /comm=="hongen.app.word"/ { printf("%d openat %s\n", pid, str(args.filename)); }
-            tracepoint:syscalls:sys_enter_open /comm=="hongen.app.word"/ { printf("%d open %s\n", pid, str(args.filename)); }
             tracepoint:syscalls:sys_enter_openat2 /comm=="hongen.app.word"/ { printf("%d openat2 %s\n", pid, str(args.filename)); }
             tracepoint:syscalls:sys_enter_newfstatat /comm=="hongen.app.word"/ { printf("%d newfstatat %s\n", pid, str(args.filename)); }
             tracepoint:syscalls:sys_enter_getdents64 /comm=="hongen.app.word"/ { printf("%d getdents64\n", pid); }
@@ -334,6 +335,7 @@ jobs:
             logcat_word_probe.txt
             logcat_classdump.txt
             tr2003.txt
+            tp_list.txt
             tombstones_word
             u.xml
           if-no-files-found: warn
