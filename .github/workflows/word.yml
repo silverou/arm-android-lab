@@ -65,71 +65,20 @@ jobs:
           set -x
           echo "boot start $(date -u +%T)"
           adb kill-server || true
-          # Some arm64 runners fail to exec 32-bit binaries (zygote_secondary
-          # exits 127 -> init restart-loops zygote forever). Derive a 64-bit
-          # zygote variant of the image: force ro.zygote=zygote64 so init
-          # imports the 64-only init.zygote64.rc. Word is arm64-only.
-          # NOTE: the image has no /bin/sh, only /system/bin/sh.
-          # quick host 32-bit exec probe: 127 = loader failure (bad host).
-          # Good hosts keep the ORIGINAL image (proven full system_server);
-          # the derived 64-only image is used only on 32-bit-broken hosts.
-          PROBE_RC=0
-          sudo docker run --rm --entrypoint /system/bin/app_process32 redroid/redroid:12.0.0-latest 2>/dev/null || PROBE_RC=$?
-          echo "app_process32 probe rc=$PROBE_RC"
-          echo "--- zygote discovery ---"
-          FOUND=$(sudo docker run --rm --entrypoint /system/bin/sh redroid/redroid:12.0.0-latest -c 'grep -rln "ro.zygote" /system /vendor /odm /product /system_ext /default.prop 2>/dev/null' || true)
-          echo "files containing ro.zygote: $FOUND"
+          # Some arm64 runners cannot exec 32-bit binaries: zygote_secondary
+          # (app_process32) dies with status 127 and init restart-loops the
+          # zygote group forever. Fix: replace the app_process32 FILE with the
+          # 64-bit app_process64 binary. zygote rc/props/system_server stay
+          # untouched (word is arm64-only; nothing needs true 32-bit exec).
           REDROID_IMG=redroid/redroid:12.0.0-latest
           CID=$(sudo docker create redroid/redroid:12.0.0-latest)
-          PATCHED=0
-          for f in $FOUND; do
-            if sudo docker cp "$CID:$f" /tmp/p.prop 2>/dev/null; then
-              sudo sed -i "s/ro.zygote=[a-z0-9_]*/ro.zygote=zygote64/" /tmp/p.prop
-              if sudo docker cp /tmp/p.prop "$CID:$f"; then
-                PATCHED=$((PATCHED+1))
-                echo "patched ro.zygote in $f"
-              fi
-            fi
-          done
-          # belt and suspenders: make init import init.zygote64.rc literally
-          for f in /system/etc/init/hw/init.rc /system/etc/init/init.rc; do
-            if sudo docker cp "$CID:$f" /tmp/x.rc 2>/dev/null; then
-              sudo sed -i -e 's/init\.${ro\.zygote}\.rc/init.zygote64.rc/g' -e 's/init\.zygote64_32\.rc/init.zygote64.rc/g' /tmp/x.rc
-              if sudo docker cp /tmp/x.rc "$CID:$f"; then
-                PATCHED=$((PATCHED+1))
-                echo "patched zygote import in $f"
-              fi
-            fi
-          done
-          # the image ships no init.zygote64.rc; synthesize it from the
-          # 64_32 variant by dropping the zygote_secondary service block
-          if sudo docker cp "$CID":/system/etc/init/hw/init.zygote64_32.rc /tmp/z32.rc 2>/dev/null; then
-            python3 - <<'PY'
-          import re
-          src = open('/tmp/z32.rc').read()
-          out, skip = [], 0
-          for line in src.splitlines():
-              if re.match(r'^service zygote_secondary\b', line):
-                  skip = 1
-                  continue
-              if skip:
-                  if line.strip() == '}':
-                      skip = 0
-                  continue
-              out.append(line)
-          open('/tmp/z64.rc', 'w').write('\n'.join(out) + '\n')
-          print('zygote64 rc lines:', len(out))
-          PY
-            if sudo docker cp /tmp/z64.rc "$CID":/system/etc/init/hw/init.zygote64.rc; then
-              PATCHED=$((PATCHED+1))
-              echo "created init.zygote64.rc"
-            fi
-          fi
-          if [ "$PROBE_RC" = "127" ] && [ "$PATCHED" -gt 0 ] && sudo docker commit "$CID" redroid-z64:local >/dev/null; then
-            REDROID_IMG=redroid-z64:local
+          # docker cp preserves the source mode (755), no chmod needed;
+          # replace in place, then commit the created container.
+          if sudo docker cp "$CID":/system/bin/app_process64 /tmp/ap64.bin && sudo docker cp /tmp/ap64.bin "$CID":/system/bin/app_process32 && sudo docker commit "$CID" redroid-a32fix:local >/dev/null; then
+            REDROID_IMG=redroid-a32fix:local
           fi
           sudo docker rm -f "$CID" >/dev/null 2>&1 || true
-          echo "using image $REDROID_IMG (patched $PATCHED files)"
+          echo "using image $REDROID_IMG (app_process32 <- app_process64)"
           GUEST=0
           GUEST_MODE=docker
           READY='export PATH=/system/bin:/system/xbin:$PATH; service check package >/dev/null 2>&1 || exit 3; [ "$(getprop init.svc.surfaceflinger)" = running ] || exit 4; [ "$(getprop init.svc.zygote)" = running ] || exit 5; echo READY'
