@@ -65,6 +65,27 @@ jobs:
           set -x
           echo "boot start $(date -u +%T)"
           adb kill-server || true
+          # Some arm64 runners fail to exec 32-bit binaries (zygote_secondary
+          # exits 127 -> init restart-loops zygote forever). Derive a 64-bit
+          # zygote variant of the image: ro.zygote=zygote64 selects the
+          # 64-only init.zygote64.rc. Word is arm64-only so nothing is lost.
+          echo "--- zygote rc inventory ---"
+          sudo docker run --rm --entrypoint ls redroid/redroid:12.0.0-latest /system/etc/init/hw/ || true
+          REDROID_IMG=redroid/redroid:12.0.0-latest
+          CID=$(sudo docker create redroid/redroid:12.0.0-latest)
+          if sudo docker cp "$CID":/system/build.prop /tmp/bp.prop; then
+            if grep -q "^ro.zygote=" /tmp/bp.prop; then
+              sudo sed -i "s/^ro.zygote=.*/ro.zygote=zygote64/" /tmp/bp.prop
+            else
+              echo "ro.zygote=zygote64" | sudo tee -a /tmp/bp.prop >/dev/null
+            fi
+            sudo docker cp /tmp/bp.prop "$CID":/system/build.prop
+            if sudo docker commit "$CID" redroid-z64:local >/dev/null; then
+              REDROID_IMG=redroid-z64:local
+            fi
+          fi
+          sudo docker rm -f "$CID" >/dev/null 2>&1 || true
+          echo "using image $REDROID_IMG"
           GUEST=0
           GUEST_MODE=docker
           READY='export PATH=/system/bin:/system/xbin:$PATH; service check package >/dev/null 2>&1 || exit 3; [ "$(getprop init.svc.surfaceflinger)" = running ] || exit 4; [ "$(getprop init.svc.zygote)" = running ] || exit 5; echo READY'
@@ -75,7 +96,7 @@ jobs:
               -p 5555:5555 \
               -p 5556:5555 \
               -p 127.0.0.1:27042:27042 \
-              redroid/redroid:12.0.0-latest \
+              "${REDROID_IMG}" \
               androidboot.redroid_gpu_mode=${{ inputs.gpu_mode }}
             IP=$(sudo docker inspect -f '{{.NetworkSettings.IPAddress}}' redroid)
             ADB_SERIAL="$IP:5555"
