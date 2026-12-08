@@ -82,7 +82,7 @@ jobs:
             echo "attempt $attempt bridge ip $IP"
             sleep 12
             hits=0
-            for i in $(seq 1 96); do
+            for i in $(seq 1 180); do
               if sudo docker exec redroid /system/bin/sh -c "$READY" >/dev/null 2>&1; then hits=$((hits+1)); else hits=0; fi
               if [ "$hits" -ge 2 ]; then
                 GUEST=1
@@ -94,7 +94,9 @@ jobs:
             if [ "$GUEST" = "1" ]; then break; fi
             echo "attempt $attempt stalled; guest state:"
             sudo docker exec redroid /system/bin/sh -c 'export PATH=/system/bin:$PATH; getprop | grep -E "init.svc.(zygote|surfaceflinger|servicemanager)"' 2>/dev/null || true
-            sudo docker exec redroid /system/bin/logcat -d -v time 2>/dev/null | tail -15 || true
+            sudo docker exec redroid /system/bin/logcat -d -v time 2>/dev/null | grep -aiE "zygote|system_server|FATAL|lowmemory|OOM" | tail -30 || true
+            df -h /var/lib/docker 2>/dev/null | tail -1 || true
+            free -m | head -2 || true
           done
           sudo docker exec redroid /system/bin/sh -c 'export PATH=/system/bin:$PATH; echo boot_completed=$(getprop sys.boot_completed); echo zygote=$(getprop init.svc.zygote); echo surfaceflinger=$(getprop init.svc.surfaceflinger)' 2>/dev/null || true
           se=$(sudo docker exec redroid /system/bin/getenforce 2>/dev/null || true)
