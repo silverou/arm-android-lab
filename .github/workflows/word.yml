@@ -211,7 +211,7 @@ jobs:
           wc -l tp_list.txt || true
           { for s in openat openat2 newfstatat getdents64 readlinkat faccessat execve prctl kill tgkill ptrace seccomp getuid getppid gettid; do
               echo "== $s"
-              grep -E "field:" "/sys/kernel/tracing/events/syscalls/sys_enter_$s/format" 2>/dev/null
+              grep -iE "^field:" "/sys/kernel/tracing/events/syscalls/sys_enter_$s/format" 2>/dev/null
             done; } > tp_fields.txt || true
           head -40 tp_fields.txt || true
           sudo bpftrace -e '
@@ -229,7 +229,7 @@ jobs:
             tracepoint:syscalls:sys_enter_getuid /comm=="hongen.app.word"/ { printf("%d getuid\n", pid); }
             tracepoint:syscalls:sys_enter_getppid /comm=="hongen.app.word"/ { printf("%d getppid\n", pid); }
             tracepoint:syscalls:sys_enter_gettid /comm=="hongen.app.word"/ { printf("%d gettid\n", pid); }
-            tracepoint:syscalls:sys_enter_seccomp /comm=="hongen.app.word"/ { printf("%d seccomp op=%ld\n", pid, args.operation); }
+            tracepoint:syscalls:sys_enter_seccomp /comm=="hongen.app.word"/ { printf("%d seccomp\n", pid); }
           ' > tr2003.txt 2>&1 &
           BT_PID=$!
           sleep 3
