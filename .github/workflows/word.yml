@@ -73,19 +73,19 @@ jobs:
           sudo docker run --rm --entrypoint ls redroid/redroid:12.0.0-latest /system/etc/init/hw/ || true
           REDROID_IMG=redroid/redroid:12.0.0-latest
           CID=$(sudo docker create redroid/redroid:12.0.0-latest)
-          if sudo docker cp "$CID":/system/build.prop /tmp/bp.prop; then
-            if grep -q "^ro.zygote=" /tmp/bp.prop; then
-              sudo sed -i "s/^ro.zygote=.*/ro.zygote=zygote64/" /tmp/bp.prop
-            else
-              echo "ro.zygote=zygote64" | sudo tee -a /tmp/bp.prop >/dev/null
+          PATCHED=0
+          for f in /system/build.prop /vendor/build.prop /odm/build.prop /product/build.prop /system_ext/build.prop /default.prop; do
+            if sudo docker cp "$CID:$f" /tmp/p.prop 2>/dev/null && grep -q "^ro.zygote=" /tmp/p.prop; then
+              sudo sed -i "s/^ro.zygote=.*/ro.zygote=zygote64/" /tmp/p.prop
+              sudo docker cp /tmp/p.prop "$CID:$f" && PATCHED=$((PATCHED+1))
+              echo "patched ro.zygote in $f"
             fi
-            sudo docker cp /tmp/bp.prop "$CID":/system/build.prop
-            if sudo docker commit "$CID" redroid-z64:local >/dev/null; then
-              REDROID_IMG=redroid-z64:local
-            fi
+          done
+          if [ "$PATCHED" -gt 0 ] && sudo docker commit "$CID" redroid-z64:local >/dev/null; then
+            REDROID_IMG=redroid-z64:local
           fi
           sudo docker rm -f "$CID" >/dev/null 2>&1 || true
-          echo "using image $REDROID_IMG"
+          echo "using image $REDROID_IMG (patched $PATCHED prop files)"
           GUEST=0
           GUEST_MODE=docker
           READY='export PATH=/system/bin:/system/xbin:$PATH; service check package >/dev/null 2>&1 || exit 3; [ "$(getprop init.svc.surfaceflinger)" = running ] || exit 4; [ "$(getprop init.svc.zygote)" = running ] || exit 5; echo READY'
