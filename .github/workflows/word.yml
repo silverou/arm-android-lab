@@ -209,12 +209,17 @@ jobs:
           command -v bpftrace >/dev/null || sudo apt-get install -y -qq bpftrace || true
           sudo bpftrace -l 'tracepoint:syscalls:*' > tp_list.txt 2>/dev/null || true
           wc -l tp_list.txt || true
+          { for s in openat openat2 newfstatat getdents64 readlinkat faccessat execve prctl kill tgkill ptrace seccomp getuid getppid gettid; do
+              echo "== $s"
+              grep -E "field:" "/sys/kernel/tracing/events/syscalls/sys_enter_$s/format" 2>/dev/null
+            done; } > tp_fields.txt || true
+          head -40 tp_fields.txt || true
           sudo bpftrace -e '
             tracepoint:syscalls:sys_enter_openat /comm=="hongen.app.word"/ { printf("%d openat %s\n", pid, str(args.filename)); }
             tracepoint:syscalls:sys_enter_openat2 /comm=="hongen.app.word"/ { printf("%d openat2 %s\n", pid, str(args.filename)); }
             tracepoint:syscalls:sys_enter_newfstatat /comm=="hongen.app.word"/ { printf("%d newfstatat %s\n", pid, str(args.filename)); }
             tracepoint:syscalls:sys_enter_getdents64 /comm=="hongen.app.word"/ { printf("%d getdents64\n", pid); }
-            tracepoint:syscalls:sys_enter_readlinkat /comm=="hongen.app.word"/ { printf("%d readlink %s\n", pid, str(args.filename)); }
+            tracepoint:syscalls:sys_enter_readlinkat /comm=="hongen.app.word"/ { printf("%d readlink %s\n", pid, str(args.pathname)); }
             tracepoint:syscalls:sys_enter_faccessat /comm=="hongen.app.word"/ { printf("%d faccessat %s\n", pid, str(args.filename)); }
             tracepoint:syscalls:sys_enter_prctl /comm=="hongen.app.word"/ { printf("%d prctl op=%ld\n", pid, args.option); }
             tracepoint:syscalls:sys_enter_kill /comm=="hongen.app.word"/ { printf("%d kill sig=%ld\n", pid, args.sig); }
@@ -334,6 +339,7 @@ jobs:
             logcat_classdump.txt
             tr2003.txt
             tp_list.txt
+            tp_fields.txt
             tombstones_word
             u.xml
           if-no-files-found: warn
