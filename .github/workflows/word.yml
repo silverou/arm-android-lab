@@ -180,15 +180,29 @@ jobs:
           tools/gx.sh "settings put system screen_off_timeout 2147483647" || true
           tools/gx.sh "svc power stayon true" || true
           tools/gx.sh "logcat -c" || true
-          # evidence trail for the 0xdead2003 kill: trace zygote (host-side
-          # ptrace; guest image has no strace) with -f so forked app syscalls
-          # are captured. %file,%process keeps volume sane.
-          command -v strace >/dev/null || sudo apt-get install -y -qq strace || true
-          ZP=$(sudo docker top redroid | awk '/zygote/ {print $2; exit}')
-          echo "zygote host pid=$ZP"
-          sudo strace -f -p "$ZP" -e trace=%file,%process -s 128 -tt -o tr2003.txt &
-          STRACE_PID=$!
-          sleep 2
+          # evidence trail for the 0xdead2003 kill: kernel-level bpftrace (no
+          # ptrace, so TracerPid stays 0 and the shell runs its normal path).
+          # Comm-filtered file opens + key syscalls of the app process.
+          command -v bpftrace >/dev/null || sudo apt-get install -y -qq bpftrace || true
+          sudo bpftrace -e '
+            tracepoint:file:file_open /comm=="hongen.app.word"/ { printf("%d f %s\n", pid, str(args.filename)); }
+            tracepoint:syscalls:sys_enter_getdents64 /comm=="hongen.app.word"/ { printf("%d getdents64\n", pid); }
+            tracepoint:syscalls:sys_enter_readlinkat /comm=="hongen.app.word"/ { printf("%d readlink %s\n", pid, str(args.filename)); }
+            tracepoint:syscalls:sys_enter_access /comm=="hongen.app.word"/ { printf("%d access %s\n", pid, str(args.filename)); }
+            tracepoint:syscalls:sys_enter_faccessat /comm=="hongen.app.word"/ { printf("%d faccessat %s\n", pid, str(args.filename)); }
+            tracepoint:syscalls:sys_enter_prctl /comm=="hongen.app.word"/ { printf("%d prctl op=%ld\n", pid, args.option); }
+            tracepoint:syscalls:sys_enter_kill /comm=="hongen.app.word"/ { printf("%d kill sig=%ld\n", pid, args.sig); }
+            tracepoint:syscalls:sys_enter_tgkill /comm=="hongen.app.word"/ { printf("%d tgkill sig=%ld tgid=%ld\n", pid, args.sig, args.tgid); }
+            tracepoint:syscalls:sys_enter_ptrace /comm=="hongen.app.word"/ { printf("%d ptrace op=%ld\n", pid, args.request); }
+            tracepoint:syscalls:sys_enter_execve /comm=="hongen.app.word"/ { printf("%d exec %s\n", pid, str(args.filename)); }
+            tracepoint:syscalls:sys_enter_uname /comm=="hongen.app.word"/ { printf("%d uname\n", pid); }
+            tracepoint:syscalls:sys_enter_getuid /comm=="hongen.app.word"/ { printf("%d getuid\n", pid); }
+            tracepoint:syscalls:sys_enter_getppid /comm=="hongen.app.word"/ { printf("%d getppid\n", pid); }
+            tracepoint:syscalls:sys_enter_gettid /comm=="hongen.app.word"/ { printf("%d gettid\n", pid); }
+            tracepoint:syscalls:sys_enter_seccomp /comm=="hongen.app.word"/ { printf("%d seccomp op=%ld\n", pid, args.operation); }
+          ' > tr2003.txt 2>&1 &
+          BT_PID=$!
+          sleep 3
           tools/gx.sh "am start -n $PKG/$ACT" || true
           # accept privacy dialog by text (同意*) via uiautomator, max 10 rounds
           for i in $(seq 1 10); do
@@ -219,9 +233,10 @@ jobs:
           PY
           done
           sleep 20
-          sudo kill $STRACE_PID 2>/dev/null || true
-          sleep 1
+          sudo kill $BT_PID 2>/dev/null || true
+          sleep 2
           ls -la tr2003.txt || true
+          head -5 tr2003.txt || true
           tools/gx.sh "am force-stop $PKG" || true
           echo "--- probe run (hide + bridge_v66 + dex_probe + so_dump) ---"
           rm -f hook_probe.txt
