@@ -215,14 +215,12 @@ jobs:
             tracepoint:syscalls:sys_enter_newfstatat /comm=="hongen.app.word"/ { printf("%d newfstatat %s\n", pid, str(args.filename)); }
             tracepoint:syscalls:sys_enter_getdents64 /comm=="hongen.app.word"/ { printf("%d getdents64\n", pid); }
             tracepoint:syscalls:sys_enter_readlinkat /comm=="hongen.app.word"/ { printf("%d readlink %s\n", pid, str(args.filename)); }
-            tracepoint:syscalls:sys_enter_access /comm=="hongen.app.word"/ { printf("%d access %s\n", pid, str(args.filename)); }
             tracepoint:syscalls:sys_enter_faccessat /comm=="hongen.app.word"/ { printf("%d faccessat %s\n", pid, str(args.filename)); }
             tracepoint:syscalls:sys_enter_prctl /comm=="hongen.app.word"/ { printf("%d prctl op=%ld\n", pid, args.option); }
             tracepoint:syscalls:sys_enter_kill /comm=="hongen.app.word"/ { printf("%d kill sig=%ld\n", pid, args.sig); }
             tracepoint:syscalls:sys_enter_tgkill /comm=="hongen.app.word"/ { printf("%d tgkill sig=%ld tgid=%ld\n", pid, args.sig, args.tgid); }
             tracepoint:syscalls:sys_enter_ptrace /comm=="hongen.app.word"/ { printf("%d ptrace op=%ld\n", pid, args.request); }
             tracepoint:syscalls:sys_enter_execve /comm=="hongen.app.word"/ { printf("%d exec %s\n", pid, str(args.filename)); }
-            tracepoint:syscalls:sys_enter_uname /comm=="hongen.app.word"/ { printf("%d uname\n", pid); }
             tracepoint:syscalls:sys_enter_getuid /comm=="hongen.app.word"/ { printf("%d getuid\n", pid); }
             tracepoint:syscalls:sys_enter_getppid /comm=="hongen.app.word"/ { printf("%d getppid\n", pid); }
             tracepoint:syscalls:sys_enter_gettid /comm=="hongen.app.word"/ { printf("%d gettid\n", pid); }
