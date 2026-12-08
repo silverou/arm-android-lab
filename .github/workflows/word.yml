@@ -191,8 +191,22 @@ jobs:
           else
             sudo docker cp app.apk redroid:/data/local/tmp/app.apk
           fi
-          out=$(tools/gx.sh "pm install -r -g /data/local/tmp/app.apk" 2>&1 | tail -5)
-          echo "$out"
+          # the 64-bit zygote image reports READY in ~10s, but PackageManager
+          # may still be warming up; wait for pm, then retry install
+          for i in $(seq 1 60); do
+            if tools/gx.sh "pm path android" 2>/dev/null | grep -q "package:"; then
+              echo "pm ready after $((i*2))s"
+              break
+            fi
+            sleep 2
+          done
+          out=""
+          for i in 1 2 3; do
+            out=$(tools/gx.sh "pm install -r -g /data/local/tmp/app.apk" 2>&1 | tail -8)
+            echo "$out"
+            echo "$out" | grep -aq Success && break
+            sleep 10
+          done
           echo "$out" | grep -a Success
           tools/gx.sh "pm path com.hongen.app.word"
 
