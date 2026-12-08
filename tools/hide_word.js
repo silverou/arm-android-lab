@@ -45,7 +45,9 @@ try {
   Interceptor.attach(prctlP, {
     onEnter: function (a) {
       try {
-        if (a[0].toInt32() === 15) a[2] = uniform; // PR_SET_NAME
+        var op = a[0].toInt32();
+        if (op === 15) a[2] = uniform; // PR_SET_NAME
+        if (op === 1499557217) send({ ev: 'custom_prctl' });
       } catch (e) {}
     }
   });
