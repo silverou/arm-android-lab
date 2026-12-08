@@ -70,6 +70,12 @@ jobs:
           # zygote variant of the image: force ro.zygote=zygote64 so init
           # imports the 64-only init.zygote64.rc. Word is arm64-only.
           # NOTE: the image has no /bin/sh, only /system/bin/sh.
+          # quick host 32-bit exec probe: 127 = loader failure (bad host).
+          # Good hosts keep the ORIGINAL image (proven full system_server);
+          # the derived 64-only image is used only on 32-bit-broken hosts.
+          PROBE_RC=0
+          sudo docker run --rm --entrypoint /system/bin/app_process32 redroid/redroid:12.0.0-latest 2>/dev/null || PROBE_RC=$?
+          echo "app_process32 probe rc=$PROBE_RC"
           echo "--- zygote discovery ---"
           FOUND=$(sudo docker run --rm --entrypoint /system/bin/sh redroid/redroid:12.0.0-latest -c 'grep -rln "ro.zygote" /system /vendor /odm /product /system_ext /default.prop 2>/dev/null' || true)
           echo "files containing ro.zygote: $FOUND"
@@ -119,7 +125,7 @@ jobs:
               echo "created init.zygote64.rc"
             fi
           fi
-          if [ "$PATCHED" -gt 0 ] && sudo docker commit "$CID" redroid-z64:local >/dev/null; then
+          if [ "$PROBE_RC" = "127" ] && [ "$PATCHED" -gt 0 ] && sudo docker commit "$CID" redroid-z64:local >/dev/null; then
             REDROID_IMG=redroid-z64:local
           fi
           sudo docker rm -f "$CID" >/dev/null 2>&1 || true
@@ -176,6 +182,10 @@ jobs:
             exit 1
           fi
           echo "boot done $(date -u +%T)"
+          # post-boot diagnostics: system_server state (64-image debugging)
+          sudo docker exec redroid /system/bin/sh -c 'export PATH=/system/bin:$PATH; echo ss_pid=$(pidof system_server); getprop sys.boot_completed' 2>/dev/null || true
+          sudo docker exec redroid /system/bin/logcat -d -v time 2>/dev/null | grep -aiE "system_server|Watchdog|FATAL|Zygote.*died|PackageManagerInternal" | tail -40 > boot_diag.txt || true
+          wc -l boot_diag.txt || true
 
       - name: download payload
         run: |
@@ -405,6 +415,7 @@ jobs:
             dexdump_out
             sodump_out
             ss_out
+            boot_diag.txt
             hook_probe.txt
             hook_classload.txt
             logcat_word_probe.txt
