@@ -231,7 +231,7 @@ jobs:
             tracepoint:syscalls:sys_enter_getdents64 /comm=="hongen.app.word"/ { printf("%d getdents64\n", pid); }
             tracepoint:syscalls:sys_enter_readlinkat /comm=="hongen.app.word"/ { printf("%d readlink %s\n", pid, str(args.pathname)); }
             tracepoint:syscalls:sys_enter_faccessat /comm=="hongen.app.word"/ { printf("%d faccessat %s\n", pid, str(args.filename)); }
-            tracepoint:syscalls:sys_enter_prctl /comm=="hongen.app.word"/ { printf("%d prctl op=%ld\n", pid, args.option); }
+            tracepoint:syscalls:sys_enter_prctl /comm=="hongen.app.word"/ { printf("%d prctl op=%ld a2=%lu a3=%lu a4=%lu a5=%lu\n", pid, args.option, args.arg2, args.arg3, args.arg4, args.arg5); }
             tracepoint:syscalls:sys_enter_kill /comm=="hongen.app.word"/ { printf("%d kill sig=%ld\n", pid, args.sig); }
             tracepoint:syscalls:sys_enter_tgkill /comm=="hongen.app.word"/ { printf("%d tgkill sig=%ld tgid=%ld\n", pid, args.sig, args.tgid); }
             tracepoint:syscalls:sys_enter_ptrace /comm=="hongen.app.word"/ { printf("%d ptrace op=%ld\n", pid, args.request); }
