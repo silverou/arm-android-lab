@@ -64,6 +64,12 @@ jobs:
         run: |
           set -x
           echo "boot start $(date -u +%T)"
+          echo "=== APP_PROCESS LINK PROBE (pre-boot) ==="
+          sudo docker run --rm --entrypoint /system/bin/sh redroid/redroid:12.0.0-latest -c '
+            ls -l /system/bin/app_process*;
+            echo "-- file type --"; file /system/bin/app_process* 2>/dev/null || true;
+            echo "-- direct exec test --"; /system/bin/app_process32 2>&1 | head -3; echo "rc=$?"
+          ' 2>&1 || true
           adb kill-server || true
           # Boot with the ORIGINAL image only. Any mutation of app_process32
           # (docker commit image or bind-mount of a 64-bit binary) breaks
