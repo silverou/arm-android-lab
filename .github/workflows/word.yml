@@ -65,18 +65,13 @@ jobs:
           set -x
           echo "boot start $(date -u +%T)"
           adb kill-server || true
-          # Some arm64 runners cannot exec 32-bit binaries: zygote_secondary
-          # (app_process32) exits 127 and init loops forever. Fix WITHOUT
-          # deriving an image (docker commit broke system_server): bind-mount
-          # the 64-bit app_process64 over app_process32 at container start.
+          # Boot with the ORIGINAL image only. Any mutation of app_process32
+          # (docker commit image or bind-mount of a 64-bit binary) breaks
+          # system_server: sys.boot_completed never flips and install hits a
+          # PackageManagerInternal NPE. Hosts that cannot exec 32-bit simply
+          # stall; we re-dispatch instead of patching.
           REDROID_IMG=redroid/redroid:12.0.0-latest
-          CID=$(sudo docker create redroid/redroid:12.0.0-latest)
-          if sudo docker cp "$CID":/system/bin/app_process64 /tmp/ap64.bin; then
-            echo "extracted app_process64 ($(stat -c%s /tmp/ap64.bin) bytes)"
-            sudo chmod 755 /tmp/ap64.bin
-          fi
-          sudo docker rm -f "$CID" >/dev/null 2>&1 || true
-          echo "using image $REDROID_IMG (app_process32 bind-mount)"
+          echo "using image $REDROID_IMG (unmodified)"
           GUEST=0
           GUEST_MODE=docker
           READY='export PATH=/system/bin:/system/xbin:$PATH; service check package >/dev/null 2>&1 || exit 3; [ "$(getprop init.svc.surfaceflinger)" = running ] || exit 4; [ "$(getprop init.svc.zygote)" = running ] || exit 5; echo READY'
@@ -84,7 +79,6 @@ jobs:
             sudo docker rm -f redroid 2>/dev/null || true
             sudo docker run -d --privileged --name redroid \
               -v /dev/binderfs:/dev/binderfs \
-              -v /tmp/ap64.bin:/system/bin/app_process32:ro \
               -p 5555:5555 \
               -p 5556:5555 \
               -p 127.0.0.1:27042:27042 \
