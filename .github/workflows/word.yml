@@ -282,23 +282,23 @@ jobs:
           sleep 2
           ls -la tr2003.txt || true
           tools/gx.sh "am force-stop $PKG" || true
-          SS=$(sudo docker exec redroid /system/bin/sh -c 'ls /data/user/0/com.hongen.app.word/files/.ss/l449ca416.so' | tr -d '\r')
-          echo "SS=$SS"
-          if [ -n "$SS" ]; then
-            sudo docker cp "redroid:$SS" /tmp/l449ca416.so >/dev/null 2>&1 || true
-          fi
-          if [ -f /tmp/l449ca416.so ]; then
-            sudo timeout 120 bpftrace -e '
-              uprobe:/tmp/l449ca416.so:0x155974 { printf("br155974 x0=%lx x1=%lx x6=%lx sp=%lx ", reg("x0"), reg("x1"), reg("x6"), reg("sp")); }
-              uprobe:/tmp/l449ca416.so:0x39c2a8 { printf("br39c2a8 x0=%lx x1=%lx x6=%lx sp=%lx ", reg("x0"), reg("x1"), reg("x6"), reg("sp")); }
-              uprobe:/tmp/l449ca416.so:0x12fb00 { printf("br12fb00 x0=%lx x1=%lx x6=%lx sp=%lx ", reg("x0"), reg("x1"), reg("x6"), reg("sp")); }
-            ' > uprobe_word.txt 2>&1 &
-            UP_PID=$!
-            sleep 2
-          else
-            UP_PID=""
-            echo "no payload for uprobe" > uprobe_word.txt
-          fi
+          # extract the encrypted shell payload from the APK BEFORE launching:
+          # the app dies in ~174ms and never reaches .ss in time for a setup probe.
+          python3 -c "import zipfile;zipfile.ZipFile('app.apk').extract('assets/l449ca416_a64.so','/tmp/wpayload')"
+          MERGED=$(sudo docker inspect -f "{{.GraphDriver.Data.MergedDir}}" redroid)
+          echo "MERGED=$MERGED"
+          GUESTSS=/data/data/com.hongen.app.word/files/.ss
+          sudo docker exec redroid /system/bin/sh -c "mkdir -p $GUESTSS" || true
+          sudo docker cp /tmp/wpayload/assets/l449ca416_a64.so "redroid:$GUESTSS/l449ca416.so" || true
+          HOSTSS="$MERGED$GUESTSS/l449ca416.so"
+          ls -la "$HOSTSS" || true
+          sudo timeout 120 bpftrace -e "
+              uprobe:$HOSTSS:0x155974 { printf(\"br155974 x0=%lx x1=%lx x6=%lx sp=%lx \", reg(\"x0\"), reg(\"x1\"), reg(\"x6\"), reg(\"sp\")); }
+              uprobe:$HOSTSS:0x39c2a8 { printf(\"br39c2a8 x0=%lx x1=%lx x6=%lx sp=%lx \", reg(\"x0\"), reg(\"x1\"), reg(\"x6\"), reg(\"sp\")); }
+              uprobe:$HOSTSS:0x12fb00 { printf(\"br12fb00 x0=%lx x1=%lx x6=%lx sp=%lx \", reg(\"x0\"), reg(\"x1\"), reg(\"x6\"), reg(\"sp\")); }
+          " > uprobe_word.txt 2>&1 &
+          UP_PID=$!
+          sleep 3
           echo "--- probe run (hide + bridge_v66 + dex_probe + so_dump) ---"
           rm -f hook_probe.txt
           PKG=$PKG FRIDA_DEVICE="$FRIDA_DEVICE" timeout 240 python3 tools/run_classload.py 180 tools/hide_word.js "tools/bridge_word.js=/data/local/tmp/v66.js" tools/fakecomm_word.js tools/flagzero_word.js tools/textdump_word.js tools/poisonhook_word.js tools/sysprobe_word.js tools/dex_probe_word.js tools/so_dump_word.js > hook_probe.txt 2>&1 || true
