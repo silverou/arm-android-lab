@@ -44,9 +44,29 @@ function tryHook() {
   });
 }
 
+// Hook as soon as the shell module is reported loaded; the 5ms poller below
+// was too late (the gate fires before the module shows up in enumerateModules).
+try {
+  Module.load = Module.load || function () {};
+} catch (e) {}
+var nm = Module.load;
+Module.load = function (name) {
+  try {
+    var r = nm.apply(this, arguments);
+    if (String(name).indexOf('l449ca416') >= 0) tryHook();
+    return r;
+  } catch (e) { return nm.apply(this, arguments); }
+};
+// Also try the process-level module events API used by newer frida.
+try {
+  Process.on('module-loaded', function (m) {
+    if (m && m.name && m.name.indexOf('l449ca416') >= 0) tryHook();
+  });
+} catch (e) {}
+
 var n = 0;
 var poll = setInterval(function () {
   n++;
   tryHook();
   if (hooked.length === OFFS.length || n > 200) clearInterval(poll);
-}, 5);
+}, 1);
