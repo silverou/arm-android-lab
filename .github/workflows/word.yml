@@ -282,6 +282,26 @@ jobs:
           sleep 2
           ls -la tr2003.txt || true
           tools/gx.sh "am force-stop $PKG" || true
+          SS=$(sudo docker exec redroid /system/bin/sh -c 'ls /data/user/0/com.hongen.app.word/files/.ss/l449ca416.so' | tr -d '')
+          echo "SS=$SS"
+          if [ -n "$SS" ]; then
+            sudo docker cp "redroid:$SS" /tmp/l449ca416.so >/dev/null 2>&1 || true
+          fi
+          if [ -f /tmp/l449ca416.so ]; then
+            sudo timeout 120 bpftrace -e '
+              uprobe:/tmp/l449ca416.so:0x155974 { printf("br155974 x0=%lx x1=%lx x6=%lx sp=%lx
+", reg("x0"), reg("x1"), reg("x6"), reg("sp")); }
+              uprobe:/tmp/l449ca416.so:0x39c2a8 { printf("br39c2a8 x0=%lx x1=%lx x6=%lx sp=%lx
+", reg("x0"), reg("x1"), reg("x6"), reg("sp")); }
+              uprobe:/tmp/l449ca416.so:0x12fb00 { printf("br12fb00 x0=%lx x1=%lx x6=%lx sp=%lx
+", reg("x0"), reg("x1"), reg("x6"), reg("sp")); }
+            ' > uprobe_word.txt 2>&1 &
+            UP_PID=$!
+            sleep 2
+          else
+            UP_PID=""
+            echo "no payload for uprobe" > uprobe_word.txt
+          fi
           echo "--- probe run (hide + bridge_v66 + dex_probe + so_dump) ---"
           rm -f hook_probe.txt
           PKG=$PKG FRIDA_DEVICE="$FRIDA_DEVICE" timeout 240 python3 tools/run_classload.py 180 tools/hide_word.js "tools/bridge_word.js=/data/local/tmp/v66.js" tools/fakecomm_word.js tools/flagzero_word.js tools/textdump_word.js tools/poisonhook_word.js tools/sysprobe_word.js tools/dex_probe_word.js tools/so_dump_word.js > hook_probe.txt 2>&1 || true
@@ -307,8 +327,9 @@ jobs:
             sudo docker exec redroid /system/bin/cat "$f" > "textdump_out/$(basename "$f")" 2>/dev/null || true
           done
           ls -la textdump_out || true
-          sudo kill $BT_PID 2>/dev/null || true
+          sudo kill $BT_PID $UP_PID 2>/dev/null || true
           sleep 2
+          cat uprobe_word.txt || true
           ls -la tr2003.txt || true
           wc -l tr2003.txt || true
           tools/gx.sh "logcat -d -v time" > logcat_word_probe.txt 2>/dev/null || true
@@ -369,6 +390,7 @@ jobs:
             logcat_word_probe.txt
             logcat_classdump.txt
             tr2003.txt
+            uprobe_word.txt
             tp_list.txt
             tp_fields.txt
             tombstones_word
