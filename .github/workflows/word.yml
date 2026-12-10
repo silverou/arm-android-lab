@@ -293,9 +293,9 @@ jobs:
           HOSTSS="$MERGED$GUESTSS/l449ca416.so"
           ls -la "$HOSTSS" || true
           sudo timeout 120 bpftrace -e "
-              uprobe:$HOSTSS:0x155974 { printf(\"br155974 x0=%lx x1=%lx x6=%lx sp=%lx \", reg(\"x0\"), reg(\"x1\"), reg(\"x6\"), reg(\"sp\")); }
-              uprobe:$HOSTSS:0x39c2a8 { printf(\"br39c2a8 x0=%lx x1=%lx x6=%lx sp=%lx \", reg(\"x0\"), reg(\"x1\"), reg(\"x6\"), reg(\"sp\")); }
-              uprobe:$HOSTSS:0x12fb00 { printf(\"br12fb00 x0=%lx x1=%lx x6=%lx sp=%lx \", reg(\"x0\"), reg(\"x1\"), reg(\"x6\"), reg(\"sp\")); }
+              uprobe:$HOSTSS:0x155974 { printf(\"br155974 x0=%lx x1=%lx x6=%lx sp=%lx \", x0, x1, x6, sp); }
+              uprobe:$HOSTSS:0x39c2a8 { printf(\"br39c2a8 x0=%lx x1=%lx x6=%lx sp=%lx \", x0, x1, x6, sp); }
+              uprobe:$HOSTSS:0x12fb00 { printf(\"br12fb00 x0=%lx x1=%lx x6=%lx sp=%lx \", x0, x1, x6, sp); }
           " > uprobe_word.txt 2>&1 &
           UP_PID=$!
           sleep 3
