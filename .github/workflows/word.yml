@@ -282,19 +282,16 @@ jobs:
           sleep 2
           ls -la tr2003.txt || true
           tools/gx.sh "am force-stop $PKG" || true
-          SS=$(sudo docker exec redroid /system/bin/sh -c 'ls /data/user/0/com.hongen.app.word/files/.ss/l449ca416.so' | tr -d '')
+          SS=$(sudo docker exec redroid /system/bin/sh -c 'ls /data/user/0/com.hongen.app.word/files/.ss/l449ca416.so' | tr -d '\r')
           echo "SS=$SS"
           if [ -n "$SS" ]; then
             sudo docker cp "redroid:$SS" /tmp/l449ca416.so >/dev/null 2>&1 || true
           fi
           if [ -f /tmp/l449ca416.so ]; then
             sudo timeout 120 bpftrace -e '
-              uprobe:/tmp/l449ca416.so:0x155974 { printf("br155974 x0=%lx x1=%lx x6=%lx sp=%lx
-", reg("x0"), reg("x1"), reg("x6"), reg("sp")); }
-              uprobe:/tmp/l449ca416.so:0x39c2a8 { printf("br39c2a8 x0=%lx x1=%lx x6=%lx sp=%lx
-", reg("x0"), reg("x1"), reg("x6"), reg("sp")); }
-              uprobe:/tmp/l449ca416.so:0x12fb00 { printf("br12fb00 x0=%lx x1=%lx x6=%lx sp=%lx
-", reg("x0"), reg("x1"), reg("x6"), reg("sp")); }
+              uprobe:/tmp/l449ca416.so:0x155974 { printf("br155974 x0=%lx x1=%lx x6=%lx sp=%lx ", reg("x0"), reg("x1"), reg("x6"), reg("sp")); }
+              uprobe:/tmp/l449ca416.so:0x39c2a8 { printf("br39c2a8 x0=%lx x1=%lx x6=%lx sp=%lx ", reg("x0"), reg("x1"), reg("x6"), reg("sp")); }
+              uprobe:/tmp/l449ca416.so:0x12fb00 { printf("br12fb00 x0=%lx x1=%lx x6=%lx sp=%lx ", reg("x0"), reg("x1"), reg("x6"), reg("sp")); }
             ' > uprobe_word.txt 2>&1 &
             UP_PID=$!
             sleep 2
