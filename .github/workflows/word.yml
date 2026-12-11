@@ -240,6 +240,8 @@ jobs:
             tracepoint:syscalls:sys_enter_getuid /comm=="hongen.app.word"/ { printf("%d getuid\n", pid); }
             tracepoint:syscalls:sys_enter_getppid /comm=="hongen.app.word"/ { printf("%d getppid\n", pid); }
             tracepoint:syscalls:sys_enter_gettid /comm=="hongen.app.word"/ { printf("%d gettid\n", pid); }
+            tracepoint:syscalls:sys_exit_prctl /comm=="hongen.app.word"/ { printf("%d PRCTL_EXIT ret=%ld
+", pid, args.ret); }
             tracepoint:syscalls:sys_enter_seccomp /comm=="hongen.app.word"/ { printf("%d seccomp\n", pid); }
           ' > tr2003.txt 2>&1 &
           BT_PID=$!
