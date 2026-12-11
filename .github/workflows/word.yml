@@ -289,16 +289,14 @@ jobs:
           sudo bpftrace -l 'tracepoint:exceptions:*' >> kprobe_list.txt 2>&1 || true
           cat kprobe_list.txt || true
           KP_PID=""
-          if sudo bpftrace -l 'kprobe:user_mem_abort' 2>/dev/null | grep -q user_mem_abort; then
-            sudo timeout 120 bpftrace -e '
-              kprobe:user_mem_abort /comm=="hongen.app.word"/ {
-                printf("uma addr=%lx esr=%lx regs=%lx ", arg0, arg1, arg2);
-              }
-            ' > kprobe_word.txt 2>&1 &
-            KP_PID=$!
-          else
-            echo "no user_mem_abort" > kprobe_word.txt
-          fi
+          sudo bpftrace -l 'tracepoint:exceptions:*' > tp_exc.txt 2>&1 || true
+          cat tp_exc.txt || true
+          sudo timeout 120 bpftrace -e '
+            tracepoint:exceptions:page_fault_user /comm=="hongen.app.word"/ {
+              printf("pfu addr=%lx ip=%lx error=%lx ", args.address, args.ip, args.error_code);
+            }
+          ' > kprobe_word.txt 2>&1 &
+          KP_PID=$!
           sleep 2
           echo "--- probe run (hide + bridge_v66 + dex_probe + so_dump) ---"
           rm -f hook_probe.txt
@@ -390,6 +388,7 @@ jobs:
             tr2003.txt
             kprobe_word.txt
             kprobe_list.txt
+            tp_exc.txt
             tp_list.txt
             tp_fields.txt
             tombstones_word
