@@ -289,15 +289,15 @@ jobs:
           sudo bpftrace -l 'tracepoint:exceptions:*' >> kprobe_list.txt 2>&1 || true
           cat kprobe_list.txt || true
           KP_PID=""
-          if sudo bpftrace -l 'kprobe:do_mem_abort' 2>/dev/null | grep -q do_mem_abort; then
+          if sudo bpftrace -l 'kprobe:user_mem_abort' 2>/dev/null | grep -q user_mem_abort; then
             sudo timeout 120 bpftrace -e '
-              kprobe:do_mem_abort /comm=="hongen.app.word"/ {
-                printf("mem_abort addr=%lx esr=%lx pc=%lx lr=%lx sp=%lx x6=%lx ", arg0, arg1, *(uint64*)(arg2+256), *(uint64*)(arg2+240), *(uint64*)(arg2+248), *(uint64*)(arg2+48));
+              kprobe:user_mem_abort /comm=="hongen.app.word"/ {
+                printf("uma addr=%lx esr=%lx regs=%lx ", arg0, arg1, arg2);
               }
             ' > kprobe_word.txt 2>&1 &
             KP_PID=$!
           else
-            echo "no do_mem_abort" > kprobe_word.txt
+            echo "no user_mem_abort" > kprobe_word.txt
           fi
           sleep 2
           echo "--- probe run (hide + bridge_v66 + dex_probe + so_dump) ---"
