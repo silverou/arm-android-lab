@@ -63,6 +63,8 @@ jobs:
       - name: redroid boot
         run: |
           set -x
+          sudo docker run --rm --entrypoint /system/bin/sh redroid/redroid:12.0.0-latest -c 'for f in /system/build.prop /system/default.prop /vendor/build.prop /vendor/default.prop /odm/etc/build.prop /product/build.prop /system_ext/build.prop; do echo "== $f"; grep -E "ro\.(product|build|hardware|kernel|boot|debuggable|secure|serialno|vendor)" "$f" 2>/dev/null | head -60; done' > props_image.txt 2>&1 || true
+          wc -l props_image.txt || true
           echo "boot start $(date -u +%T)"
           echo "=== APP_PROCESS LINK PROBE (pre-boot) ==="
           sudo docker run --rm --entrypoint /system/bin/sh redroid/redroid:12.0.0-latest -c '
@@ -388,6 +390,7 @@ jobs:
             textdump_out
             wmem_out
             boot_diag.txt
+            props_image.txt
             hook_probe.txt
             hook_classload.txt
             logcat_word_probe.txt
