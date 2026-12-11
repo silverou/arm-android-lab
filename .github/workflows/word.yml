@@ -282,22 +282,24 @@ jobs:
           sleep 2
           ls -la tr2003.txt || true
           tools/gx.sh "am force-stop $PKG" || true
-          # extract the encrypted shell payload from the APK BEFORE launching:
-          # the app dies in ~174ms and never reaches .ss in time for a setup probe.
-          python3 -c "import zipfile;zipfile.ZipFile('app.apk').extract('assets/l449ca416_a64.so','/tmp/wpayload')"
-          MERGED=$(sudo docker inspect -f "{{.GraphDriver.Data.MergedDir}}" redroid)
-          echo "MERGED=$MERGED"
-          GUESTSS=/data/data/com.hongen.app.word/files/.ss
-          sudo docker exec redroid /system/bin/sh -c "mkdir -p $GUESTSS" || true
-          sudo docker cp /tmp/wpayload/assets/l449ca416_a64.so "redroid:$GUESTSS/l449ca416.so" || true
-          HOSTSS="$MERGED$GUESTSS/l449ca416.so"
-          ls -la "$HOSTSS" || true
-          sudo timeout 120 bpftrace -e "
-              uprobe:$HOSTSS:0x155974 { printf(\"br155974 a0=%lx a1=%lx a6=%lx \", arg0, arg1, arg6); }
-              uprobe:$HOSTSS:0x39c2a8 { printf(\"br39c2a8 a0=%lx a1=%lx a6=%lx \", arg0, arg1, arg6); }
-          " > uprobe_word.txt 2>&1 &
-          UP_PID=$!
-          sleep 3
+          # kernel kprobe on the arm64 fault handler: captures pt_regs at the
+          # poison SIGBUS without ptrace and without payload symbols.
+          sudo bpftrace -l 'kprobe:*mem_abort*' > kprobe_list.txt 2>&1 || true
+          sudo bpftrace -l 'kprobe:*page_fault*' >> kprobe_list.txt 2>&1 || true
+          sudo bpftrace -l 'tracepoint:exceptions:*' >> kprobe_list.txt 2>&1 || true
+          cat kprobe_list.txt || true
+          KP_PID=""
+          if sudo bpftrace -l 'kprobe:do_mem_abort' 2>/dev/null | grep -q do_mem_abort; then
+            sudo timeout 120 bpftrace -e '
+              kprobe:do_mem_abort /comm=="hongen.app.word"/ {
+                printf("mem_abort addr=%lx esr=%lx pc=%lx lr=%lx sp=%lx x6=%lx ", arg0, arg1, *(uint64*)(arg2+256), *(uint64*)(arg2+240), *(uint64*)(arg2+248), *(uint64*)(arg2+48));
+              }
+            ' > kprobe_word.txt 2>&1 &
+            KP_PID=$!
+          else
+            echo "no do_mem_abort" > kprobe_word.txt
+          fi
+          sleep 2
           echo "--- probe run (hide + bridge_v66 + dex_probe + so_dump) ---"
           rm -f hook_probe.txt
           PKG=$PKG FRIDA_DEVICE="$FRIDA_DEVICE" timeout 240 python3 tools/run_classload.py 180 tools/hide_word.js "tools/bridge_word.js=/data/local/tmp/v66.js" tools/fakecomm_word.js tools/flagzero_word.js tools/textdump_word.js tools/poisonhook_word.js tools/sysprobe_word.js tools/dex_probe_word.js tools/so_dump_word.js > hook_probe.txt 2>&1 || true
@@ -323,9 +325,9 @@ jobs:
             sudo docker exec redroid /system/bin/cat "$f" > "textdump_out/$(basename "$f")" 2>/dev/null || true
           done
           ls -la textdump_out || true
-          sudo kill $BT_PID $UP_PID 2>/dev/null || true
+          sudo kill $BT_PID $KP_PID 2>/dev/null || true
           sleep 2
-          cat uprobe_word.txt || true
+          cat kprobe_word.txt || true
           ls -la tr2003.txt || true
           wc -l tr2003.txt || true
           tools/gx.sh "logcat -d -v time" > logcat_word_probe.txt 2>/dev/null || true
@@ -386,7 +388,8 @@ jobs:
             logcat_word_probe.txt
             logcat_classdump.txt
             tr2003.txt
-            uprobe_word.txt
+            kprobe_word.txt
+            kprobe_list.txt
             tp_list.txt
             tp_fields.txt
             tombstones_word
