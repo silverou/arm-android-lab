@@ -323,6 +323,11 @@ jobs:
             sudo docker exec redroid /system/bin/cat "$f" > "textdump_out/$(basename "$f")" 2>/dev/null || true
           done
           ls -la textdump_out || true
+          rm -rf wmem_out && mkdir -p wmem_out
+          for f in $(sudo docker exec redroid /system/bin/sh -c 'ls /data/user/0/com.hongen.app.word/files/wmem_out.txt 2>/dev/null' || true); do
+            sudo docker exec redroid /system/bin/cat "$f" > "wmem_out/$(basename "$f")" 2>/dev/null || true
+          done
+          ls -la wmem_out || true
           sudo kill $BT_PID $KP_PID 2>/dev/null || true
           sleep 2
           cat kprobe_word.txt || true
@@ -380,6 +385,7 @@ jobs:
             sodump_out
             ss_out
             textdump_out
+            wmem_out
             boot_diag.txt
             hook_probe.txt
             hook_classload.txt
