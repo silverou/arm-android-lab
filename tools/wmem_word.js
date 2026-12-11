@@ -4,7 +4,7 @@
  * memcpy; hook both on entry and on leave, logging caller LR and the ranges.
  * The caller that makes the poison br executable is the code we need to patch.
  */
-var OUT = '/data/local/tmp/wmem_out.txt';
+var OUT = '/data/user/0/com.hongen.app.word/files/wmem_out.txt';
 function w(t) {
   try { var f = new File(OUT, 'a'); f.write(t + '\n'); f.flush(); f.close(); } catch (e) {}
 }
