@@ -63,8 +63,6 @@ jobs:
       - name: redroid boot
         run: |
           set -x
-          sudo docker run --rm --entrypoint /system/bin/sh redroid/redroid:12.0.0-latest -c 'for f in /system/build.prop /system/default.prop /vendor/build.prop /vendor/default.prop /odm/etc/build.prop /product/build.prop /system_ext/build.prop; do echo "== $f"; grep -E "ro\.(product|build|hardware|kernel|boot|debuggable|secure|serialno|vendor)" "$f" 2>/dev/null | head -60; done' > props_image.txt 2>&1 || true
-          wc -l props_image.txt || true
           echo "boot start $(date -u +%T)"
           echo "=== APP_PROCESS LINK PROBE (pre-boot) ==="
           sudo docker run --rm --entrypoint /system/bin/sh redroid/redroid:12.0.0-latest -c '
@@ -136,6 +134,9 @@ jobs:
           sudo docker exec redroid /system/bin/sh -c 'export PATH=/system/bin:$PATH; echo ss_pid=$(pidof system_server); getprop sys.boot_completed' 2>/dev/null || true
           sudo docker exec redroid /system/bin/logcat -d -v time 2>/dev/null | grep -aiE "system_server|Watchdog|FATAL|Zygote.*died|PackageManagerInternal" | tail -40 > boot_diag.txt || true
           wc -l boot_diag.txt || true
+          sudo docker exec redroid /system/bin/sh -c 'getprop | grep -E "product|build|hardware|kernel|boot|debuggable|secure|serialno|vendor|redroid|qemu|goldfish"' > props_image.txt 2>&1 || true
+          for f in /system/build.prop /vendor/build.prop /odm/etc/build.prop /product/build.prop; do echo "== $f" >> props_image.txt; sudo docker exec redroid /system/bin/cat "$f" >> props_image.txt 2>/dev/null || true; done
+          wc -l props_image.txt || true
 
       - name: download payload
         run: |
