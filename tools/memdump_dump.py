@@ -3,11 +3,11 @@
 
 Runs entirely through docker exec as root inside redroid: no ptrace and no
 frida, so TracerPid-driven anti-debug paths stay untouched. Dumps readable
-anonymous/dex/.ss regions (page aligned) to /data/local/tmp/memdump and
-copies them to ./memdump_out on the runner.
+anonymous/loader/dex regions (page aligned) to /data/local/tmp/memdump and
+copies them to ./memdump_out on the runner. Also copies small shell payload
+files from files/.ss for offline inspection.
 """
 import os
-import re
 import subprocess
 import sys
 
@@ -23,6 +23,17 @@ def dexec(cmd):
         capture_output=True, text=True)
 
 
+def prio(path):
+    p = path.lower()
+    if ".ss" in p or p.endswith(".dex") or "dex" in p or "vdex" in p:
+        return 0
+    if "dalvik" in p:
+        return 1
+    if path == "" or path.startswith("["):
+        return 2
+    return 9
+
+
 def main():
     pid_out = dexec("pidof %s" % PKG).stdout.strip()
     if not pid_out:
@@ -35,6 +46,7 @@ def main():
     dexec("rm -rf /data/local/tmp/memdump; mkdir -p /data/local/tmp/memdump")
     total = 0
     dumped = 0
+    regions = []
     for line in maps.splitlines():
         parts = line.split()
         if len(parts) < 5:
@@ -51,11 +63,15 @@ def main():
         size = end - start
         if size <= 0 or size > MAX_REGION:
             continue
-        interesting = (path == "" or "dex" in path or ".ss" in path
-                       or "vdex" in path or "oat" in path)
-        if not interesting:
+        p = prio(path)
+        if p >= 9:
             continue
+        regions.append((p, start, end, size, path))
+    regions.sort(key=lambda r: (r[0], r[1]))
+    for p, start, end, size, path in regions:
         if total + size > LIMIT:
+            print("skip", hex(start), size, path or "anon", "over limit",
+                  flush=True)
             continue
         total += size
         page = start // 4096 * 4096
@@ -69,6 +85,12 @@ def main():
         dumped += 1
         print("dump", hex(start), size, path or "anon", flush=True)
     print("regions", dumped, "bytes", total, flush=True)
+    ss = "/data/data/%s/files/.ss" % PKG
+    print(dexec("ls -la %s" % ss).stdout, flush=True)
+    print(dexec("ls /data/data/%s/files" % PKG).stdout, flush=True)
+    dexec("mkdir -p /data/local/tmp/memdump/ss; "
+          "cp %s/*.dex /data/local/tmp/memdump/ss/ 2>/dev/null; "
+          "cp %s/*.json /data/local/tmp/memdump/ss/ 2>/dev/null" % (ss, ss))
     os.makedirs(OUT, exist_ok=True)
     subprocess.run(["sudo", "docker", "cp",
                     "redroid:/data/local/tmp/memdump/.", OUT + "/"],
