@@ -208,7 +208,7 @@ jobs:
           PKG=com.hongen.app.word
           LIBDU_OFF=$((0x33ac000))
           LIBDU_SIZE=1316704
-          NEEDED_OFF=$((0x2df00bc))
+          NEEDED_OFF=$((0x2df00cb))
           RENAME_OFF=$((0x2c3d749))
           APK_PATH=$(tools/gx.sh "pm path $PKG" | sed -n 's/^package://p' | head -1 | tr -d '\r')
           echo "APK=$APK_PATH"
@@ -221,11 +221,9 @@ jobs:
             -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux"
           ls -l libdu_patch.so
           python3 tools/mk_libdu_blob.py libdu_patch.so libdu_blob.bin 1316704
-          printf 'JNI_OnLoaX' > rename_blob.bin
-          printf 'libdu.so\0\0\0\0\0' > needed_blob.bin
-          ls -l libdu_blob.bin rename_blob.bin needed_blob.bin
+          printf 'libdu.so\0\0\0\0\0\0\0\0' > needed_blob.bin
+          ls -l libdu_blob.bin needed_blob.bin
           sudo docker cp libdu_blob.bin redroid:/data/local/tmp/libdu_blob.bin
-          sudo docker cp rename_blob.bin redroid:/data/local/tmp/rename_blob.bin
           sudo docker cp needed_blob.bin redroid:/data/local/tmp/needed_blob.bin
           sudo docker cp tools/word_classlist.txt redroid:/data/local/tmp/classlist.txt
           tools/gx.sh "am force-stop $PKG"
@@ -239,13 +237,9 @@ jobs:
           sudo docker exec redroid /system/bin/sh -c \
             "dd if=/data/local/tmp/libdu_blob.bin of='$APK_PATH' bs=4096 seek=$((LIBDU_OFF/4096)) conv=notrunc 2>&1 | tail -1"
           sudo docker exec redroid /system/bin/sh -c \
-            "dd if=/data/local/tmp/rename_blob.bin of='$APK_PATH' bs=1 seek=$RENAME_OFF conv=notrunc 2>&1 | tail -1"
-          sudo docker exec redroid /system/bin/sh -c \
             "dd if=/data/local/tmp/needed_blob.bin of='$APK_PATH' bs=1 seek=$NEEDED_OFF conv=notrunc 2>&1 | tail -1"
           sudo docker exec redroid /system/bin/sh -c \
-            "dd if='$APK_PATH' bs=1 skip=$NEEDED_OFF count=13 2>/dev/null | od -An -c | head -2"
-          sudo docker exec redroid /system/bin/sh -c \
-            "dd if='$APK_PATH' bs=1 skip=$RENAME_OFF count=10 2>/dev/null"
+            "dd if='$APK_PATH' bs=1 skip=$NEEDED_OFF count=16 2>/dev/null | od -An -c | head -2"
           echo
           tools/gx.sh sync
           tools/gx.sh "input keyevent 224" || true
