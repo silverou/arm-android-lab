@@ -80,26 +80,24 @@ jobs:
           CID=$(sudo docker create "$BASE")
           for f in /system/build.prop /vendor/build.prop /odm/etc/build.prop /product/build.prop; do
             if sudo docker cp "$CID:$f" /tmp/prop 2>/dev/null; then
-              cat >> /tmp/prop <<'EOF'
-ro.product.model=DBY-W09
-ro.product.brand=HUAWEI
-ro.product.manufacturer=HUAWEI
-ro.product.device=HWDBY
-ro.product.name=DBY-W09
-ro.product.board=DBY
-ro.board.platform=kona
-ro.hardware=qcom
-ro.build.product=DBY
-ro.build.fingerprint=HUAWEI/DBY-W09/HWDBY:12/HUAWEIDBY-W09/104.2.0.213C00:user/release-keys
-ro.build.description=DBY-W09-user 104.2.0 HUAWEIDBY-W09 213-CHN-LGRP3 release-keys
-ro.build.tags=release-keys
-ro.build.type=user
-ro.build.flavor=ohosqssi-user
-ro.build.characteristics=tablet
-ro.build.keys=dev-keys
-ro.debuggable=0
-ro.secure=1
-EOF
+              echo "ro.product.model=DBY-W09" >> /tmp/prop
+              echo "ro.product.brand=HUAWEI" >> /tmp/prop
+              echo "ro.product.manufacturer=HUAWEI" >> /tmp/prop
+              echo "ro.product.device=HWDBY" >> /tmp/prop
+              echo "ro.product.name=DBY-W09" >> /tmp/prop
+              echo "ro.product.board=DBY" >> /tmp/prop
+              echo "ro.board.platform=kona" >> /tmp/prop
+              echo "ro.hardware=qcom" >> /tmp/prop
+              echo "ro.build.product=DBY" >> /tmp/prop
+              echo "ro.build.fingerprint=HUAWEI/DBY-W09/HWDBY:12/HUAWEIDBY-W09/104.2.0.213C00:user/release-keys" >> /tmp/prop
+              echo "ro.build.description=DBY-W09-user 104.2.0 HUAWEIDBY-W09 213-CHN-LGRP3 release-keys" >> /tmp/prop
+              echo "ro.build.tags=release-keys" >> /tmp/prop
+              echo "ro.build.type=user" >> /tmp/prop
+              echo "ro.build.flavor=ohosqssi-user" >> /tmp/prop
+              echo "ro.build.characteristics=tablet" >> /tmp/prop
+              echo "ro.build.keys=dev-keys" >> /tmp/prop
+              echo "ro.debuggable=0" >> /tmp/prop
+              echo "ro.secure=1" >> /tmp/prop
               sudo docker cp /tmp/prop "$CID:$f"
             fi
           done
