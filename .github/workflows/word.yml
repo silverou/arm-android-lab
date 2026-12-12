@@ -229,10 +229,13 @@ jobs:
           sudo docker cp needed_blob.bin redroid:/data/local/tmp/needed_blob.bin
           sudo docker cp tools/word_classlist.txt redroid:/data/local/tmp/classlist.txt
           tools/gx.sh "am force-stop $PKG"
+          OWNER=$(sudo docker exec redroid /system/bin/sh -c "stat -c %u:%g /data/user/0/$PKG")
+          echo "app data owner $OWNER"
           tools/gx.sh "mkdir -p /data/user/0/$PKG/files"
           tools/gx.sh "cp /data/local/tmp/classlist.txt /data/user/0/$PKG/files/classlist.txt"
-          tools/gx.sh "chmod 644 /data/user/0/$PKG/files/classlist.txt"
-          tools/gx.sh "rm -f /data/user/0/$PKG/files/load_done /data/user/0/$PKG/files/load_log.txt"
+          sudo docker exec redroid /system/bin/sh -c \
+            "chown -R $OWNER /data/user/0/$PKG/files; chmod 700 /data/user/0/$PKG/files; chmod 644 /data/user/0/$PKG/files/classlist.txt"
+          sudo docker exec redroid /system/bin/sh -c "ls -lad /data/user/0/$PKG /data/user/0/$PKG/files"
           sudo docker exec redroid /system/bin/sh -c \
             "dd if=/data/local/tmp/libdu_blob.bin of='$APK_PATH' bs=4096 seek=$((LIBDU_OFF/4096)) conv=notrunc 2>&1 | tail -1"
           sudo docker exec redroid /system/bin/sh -c \
@@ -263,7 +266,7 @@ jobs:
           python3 tools/memdump_dump.py || true
           sudo docker exec redroid /system/bin/cat /data/local/tmp/s.png > screencap.png 2>/dev/null || true
           tools/gx.sh "logcat -d -v time" > logcat_inject.txt 2>/dev/null || true
-          grep -a "injdu\|0xdead\|Fatal signal" logcat_inject.txt | tail -20 || true
+          grep -a "injdu\|libdu\|CANNOT LINK\|0xdead\|Fatal signal" logcat_inject.txt | tail -30 || true
           tools/gx.sh "am force-stop $PKG" || true
 
       - name: memdump (no frida)
