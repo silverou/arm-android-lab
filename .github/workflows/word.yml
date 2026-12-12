@@ -202,6 +202,9 @@ jobs:
       - name: frida setup
         run: |
           set -x
+          sudo docker exec redroid /system/bin/sh -c 'setprop service.adb.tcp.port 5555; start adbd' || true
+          sleep 3
+          sudo docker exec redroid /system/bin/sh -c 'ps -A | grep -w adbd | grep -v grep || echo NO_ADBD'
           curl -sL -o fs.xz "https://github.com/frida/frida/releases/download/17.24.3/frida-server-17.24.3-android-arm64.xz"
           xz -d fs.xz
           sudo docker cp fs redroid:/data/local/tmp/.logd_helper
