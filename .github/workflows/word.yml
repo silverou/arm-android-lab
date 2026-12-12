@@ -221,6 +221,16 @@ jobs:
           sudo docker exec redroid /system/bin/cat /data/local/tmp/u.xml > ui.xml || true
           python3 tools/memdump_dump.py || true
           ls -la memdump_out | head -20 || true
+          echo "---- wrap test" || true
+          tools/gx.sh "pm install -h" > pm_help.txt 2>&1 || true
+          tail -25 pm_help.txt || true
+          tools/gx.sh "setprop wrap.com.hongen.app.word LD_PRELOAD=/data/local/tmp/nosuch.so" || true
+          tools/gx.sh "am force-stop com.hongen.app.word" || true
+          tools/gx.sh "am start -n com.hongen.app.word/org.cocos2dx.lua.AppActivity" || true
+          sleep 6
+          tools/gx.sh "pidof com.hongen.app.word" || true
+          tools/gx.sh "logcat -d" | grep -ai "wrapper\|wrap.com" | tail -5 || true
+          tools/gx.sh "setprop wrap.com.hongen.app.word \"\"" || true
           tools/gx.sh "logcat -d -v time" > logcat_memdump.txt 2>/dev/null || true
           grep -aE "0xdead|Fatal signal" logcat_memdump.txt | tail -5 || true
           tools/gx.sh "am force-stop $PKG" || true
@@ -452,6 +462,7 @@ jobs:
             maps.txt
             screencap.png
             ui.xml
+            pm_help.txt
             logcat_memdump.txt
             boot_diag.txt
             props_image.txt
