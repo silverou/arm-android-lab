@@ -95,6 +95,9 @@ def main():
     subprocess.run(["sudo", "docker", "cp",
                     "redroid:/data/local/tmp/memdump/.", OUT + "/"],
                    capture_output=True, text=True)
+    subprocess.run(["sudo", "chown", "-R",
+                    "%d:%d" % (os.getuid(), os.getgid()), OUT],
+                   capture_output=True, text=True)
 
 
 if __name__ == "__main__":
