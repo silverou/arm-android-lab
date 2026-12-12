@@ -18,10 +18,19 @@ def dump():
     r = gx("uiautomator", "dump", "/data/local/tmp/u.xml")
     print("dump rc=%d out=%r err=%r" % (r.returncode, r.stdout[-200:],
                                         r.stderr[-300:]), flush=True)
-    return subprocess.run(
+    gx("ls -l /data/local/tmp/u.xml /sdcard/u.xml")
+    xml = subprocess.run(
         ["sudo", "docker", "exec", "redroid", "/system/bin/cat",
          "/data/local/tmp/u.xml"],
         capture_output=True, text=True).stdout
+    if not xml:
+        gx("uiautomator", "dump", "/sdcard/u.xml")
+        xml = subprocess.run(
+            ["sudo", "docker", "exec", "redroid", "/system/bin/cat",
+             "/sdcard/u.xml"],
+            capture_output=True, text=True).stdout
+    print("xml len", len(xml), flush=True)
+    return xml
 
 
 def nodes(xml):
