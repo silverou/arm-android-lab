@@ -13,6 +13,7 @@ on:
           - probe
           - classdump
           - memdump
+          - inject
         default: probe
       gpu_mode:
         description: "redroid gpu mode (guest = software/vulkan-pastel, host = host GL)"
@@ -200,6 +201,71 @@ jobs:
           echo "$out" | grep -a Success
           tools/gx.sh "pm path com.hongen.app.word"
 
+      - name: inject bootstrap (no frida)
+        if: ${{ inputs.mode == 'inject' }}
+        run: |
+          set -x
+          PKG=com.hongen.app.word
+          LIBDU_OFF=$((0x33ac000))
+          LIBDU_SIZE=1316704
+          NEEDED_OFF=$((0x2df00bc))
+          RENAME_OFF=$((0x2c3d749))
+          APK_PATH=$(tools/gx.sh "pm path $PKG" | sed -n 's/^package://p' | head -1 | tr -d '\r')
+          echo "APK=$APK_PATH"
+          SZ=$(sudo docker exec redroid /system/bin/sh -c "stat -c %s '$APK_PATH'")
+          echo "apk size $SZ"
+          test "$SZ" = 734691369 || { echo "unexpected apk size"; exit 1; }
+          clang --version || (sudo apt-get update && sudo apt-get install -y clang)
+          clang -O2 -fPIC -shared -nostdlib -Wl,-soname,libdu.so \
+            -fno-stack-protector -o libdu_patch.so tools/inj_du.c \
+            -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux"
+          ls -l libdu_patch.so
+          python3 tools/mk_libdu_blob.py libdu_patch.so libdu_blob.bin 1316704
+          printf 'JNI_OnLoaX' > rename_blob.bin
+          printf 'libdu.so\0\0\0\0\0' > needed_blob.bin
+          ls -l libdu_blob.bin rename_blob.bin needed_blob.bin
+          sudo docker cp libdu_blob.bin redroid:/data/local/tmp/libdu_blob.bin
+          sudo docker cp rename_blob.bin redroid:/data/local/tmp/rename_blob.bin
+          sudo docker cp needed_blob.bin redroid:/data/local/tmp/needed_blob.bin
+          sudo docker cp tools/word_classlist.txt redroid:/data/local/tmp/classlist.txt
+          tools/gx.sh "am force-stop $PKG"
+          tools/gx.sh "mkdir -p /data/user/0/$PKG/files"
+          tools/gx.sh "cp /data/local/tmp/classlist.txt /data/user/0/$PKG/files/classlist.txt"
+          tools/gx.sh "chmod 644 /data/user/0/$PKG/files/classlist.txt"
+          tools/gx.sh "rm -f /data/user/0/$PKG/files/load_done /data/user/0/$PKG/files/load_log.txt"
+          sudo docker exec redroid /system/bin/sh -c \
+            "dd if=/data/local/tmp/libdu_blob.bin of='$APK_PATH' bs=4096 seek=$((LIBDU_OFF/4096)) conv=notrunc 2>&1 | tail -1"
+          sudo docker exec redroid /system/bin/sh -c \
+            "dd if=/data/local/tmp/rename_blob.bin of='$APK_PATH' bs=1 seek=$RENAME_OFF conv=notrunc 2>&1 | tail -1"
+          sudo docker exec redroid /system/bin/sh -c \
+            "dd if=/data/local/tmp/needed_blob.bin of='$APK_PATH' bs=1 seek=$NEEDED_OFF conv=notrunc 2>&1 | tail -1"
+          sudo docker exec redroid /system/bin/sh -c \
+            "dd if='$APK_PATH' bs=1 skip=$NEEDED_OFF count=13 2>/dev/null | od -An -c | head -2"
+          sudo docker exec redroid /system/bin/sh -c \
+            "dd if='$APK_PATH' bs=1 skip=$RENAME_OFF count=10 2>/dev/null"
+          echo
+          tools/gx.sh sync
+          tools/gx.sh "input keyevent 224" || true
+          tools/gx.sh "am start -n $PKG/org.cocos2dx.lua.AppActivity"
+          for i in $(seq 1 90); do
+            m=$(sudo docker exec redroid /system/bin/sh -c \
+              "cat /data/user/0/$PKG/files/load_done 2>/dev/null" | tr -d '\r')
+            if [ -n "$m" ]; then echo "MARKER $m after $((i*10))s"; break; fi
+            if [ $((i % 6)) -eq 0 ]; then
+              sudo docker exec redroid /system/bin/sh -c \
+                "tail -3 /data/user/0/$PKG/files/load_log.txt 2>/dev/null" || true
+            fi
+            sleep 10
+          done
+          sudo docker exec redroid /system/bin/sh -c \
+            "cat /data/user/0/$PKG/files/load_log.txt 2>/dev/null" > load_log.txt || true
+          tail -20 load_log.txt || true
+          python3 tools/memdump_dump.py || true
+          sudo docker exec redroid /system/bin/cat /data/local/tmp/s.png > screencap.png 2>/dev/null || true
+          tools/gx.sh "logcat -d -v time" > logcat_inject.txt 2>/dev/null || true
+          grep -a "injdu\|0xdead\|Fatal signal" logcat_inject.txt | tail -20 || true
+          tools/gx.sh "am force-stop $PKG" || true
+
       - name: memdump (no frida)
         if: ${{ inputs.mode == 'memdump' }}
         run: |
@@ -236,7 +302,7 @@ jobs:
           tools/gx.sh "am force-stop $PKG" || true
 
       - name: frida setup
-        if: ${{ inputs.mode != 'memdump' }}
+        if: ${{ inputs.mode == 'probe' || inputs.mode == 'classdump' }}
         run: |
           set -x
           sudo docker exec redroid /system/bin/sh -c 'setprop service.adb.tcp.port 5555; start adbd' || true
@@ -463,6 +529,8 @@ jobs:
             screencap.png
             ui.xml
             pm_help.txt
+            load_log.txt
+            logcat_inject.txt
             logcat_memdump.txt
             boot_diag.txt
             props_image.txt
