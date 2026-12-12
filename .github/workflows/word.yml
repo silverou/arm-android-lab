@@ -80,6 +80,7 @@ jobs:
           CID=$(sudo docker create "$BASE")
           for f in /system/build.prop /vendor/build.prop /odm/etc/build.prop /product/build.prop; do
             if sudo docker cp "$CID:$f" /tmp/prop 2>/dev/null; then
+              sudo chown "$(id -u):$(id -g)" /tmp/prop
               echo "ro.product.model=DBY-W09" >> /tmp/prop
               echo "ro.product.brand=HUAWEI" >> /tmp/prop
               echo "ro.product.manufacturer=HUAWEI" >> /tmp/prop
