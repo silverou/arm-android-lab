@@ -211,8 +211,14 @@ jobs:
           tools/gx.sh "am force-stop $PKG" || true
           tools/gx.sh "logcat -c" || true
           tools/gx.sh "am start -n $PKG/$ACT" || true
-          python3 tools/accept_privacy.py 10 || true
+          python3 tools/accept_privacy.py 8 || true
+          sleep 4
+          python3 tools/accept_privacy.py 8 || true
           sleep 25
+          tools/gx.sh "screencap -p /data/local/tmp/s.png" || true
+          tools/gx.sh "uiautomator dump /data/local/tmp/u.xml" || true
+          sudo docker exec redroid /system/bin/cat /data/local/tmp/s.png > screencap.png || true
+          sudo docker exec redroid /system/bin/cat /data/local/tmp/u.xml > ui.xml || true
           python3 tools/memdump_dump.py || true
           ls -la memdump_out | head -20 || true
           tools/gx.sh "logcat -d -v time" > logcat_memdump.txt 2>/dev/null || true
@@ -444,6 +450,8 @@ jobs:
             wmem_out
             memdump_out
             maps.txt
+            screencap.png
+            ui.xml
             logcat_memdump.txt
             boot_diag.txt
             props_image.txt
