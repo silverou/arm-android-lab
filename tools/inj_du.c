@@ -39,6 +39,38 @@ extern void *dlsym(void *handle, const char *name);
 static JavaVM *g_vm;
 static int g_started;
 
+static void logmsg(const char *msg, unsigned v);
+static void *worker(void *arg);
+
+typedef jint (*getvms_fn)(JavaVM **, jsize, jsize *);
+
+static getvms_fn find_getvms(void) {
+    void *p = dlsym(0, "JNI_GetCreatedJavaVMs");
+    if (p) { logmsg("getvms default", 1); return (getvms_fn)p; }
+    static const char *paths[] = {
+        "/apex/com.android.art/lib64/libnativehelper.so",
+        "libnativehelper.so",
+        "/apex/com.android.art/lib64/libart.so",
+        "libart.so",
+        0
+    };
+    for (int i = 0; paths[i]; i++) {
+        void *h = dlopen(paths[i], RTLD_NOW);
+        if (!h) { logmsg("dlopen fail", (unsigned)i); continue; }
+        p = dlsym(h, "JNI_GetCreatedJavaVMs");
+        if (p) { logmsg("getvms handle", (unsigned)i); return (getvms_fn)p; }
+        logmsg("dlsym miss", (unsigned)i);
+    }
+    return 0;
+}
+
+static void start_worker(void) {
+    unsigned long tid;
+    if (g_started) return;
+    g_started = 1;
+    pthread_create(&tid, 0, worker, 0);
+}
+
 static void num_append(char **p, unsigned v) {
     char tmp[16];
     int n = 0;
@@ -190,15 +222,25 @@ static void *worker(void *arg) {
     return 0;
 }
 
+__attribute__((constructor)) static void ctor(void) {
+    logmsg("ctor", 0);
+    getvms_fn f = find_getvms();
+    if (!f) { logmsg("no getvms", 0); return; }
+    JavaVM *vm = 0;
+    jsize n = 0;
+    jint r = f(&vm, 1, &n);
+    logmsg("getvms rc", (unsigned)r);
+    if (r == 0 && vm) {
+        g_vm = vm;
+        start_worker();
+    }
+}
+
 __attribute__((visibility("default")))
 jint JNI_OnLoad(JavaVM *vm, void *reserved) {
-    unsigned long tid;
     g_vm = vm;
     logmsg("jnionload", 0);
-    if (!g_started) {
-        g_started = 1;
-        pthread_create(&tid, 0, worker, 0);
-    }
+    if (!g_started) start_worker();
     void *h = dlopen("libcocos2dlua.so", RTLD_NOW | RTLD_NOLOAD);
     if (h) {
         void *f = dlsym(h, "JNI_OnLoaX");
