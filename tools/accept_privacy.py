@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Tap the Hongen privacy '同意' button via uiautomator, up to N rounds."""
+"""Tap the Hongen privacy 'agree' button via uiautomator, up to N rounds."""
 import re
 import subprocess
 import sys
 import time
 
 ROUNDS = int(sys.argv[1]) if len(sys.argv) > 1 else 10
+WORDS = ("同意", "确定", "继续", "我知道了", "我已知晓", "agree", "Agree")
 
 
 def gx(*args):
@@ -14,27 +15,40 @@ def gx(*args):
 
 
 def dump():
-    gx("uiautomator", "dump", "/data/local/tmp/u.xml")
+    r = gx("uiautomator", "dump", "/data/local/tmp/u.xml")
+    print("dump rc=%d out=%r err=%r" % (r.returncode, r.stdout[-200:],
+                                        r.stderr[-300:]), flush=True)
     return subprocess.run(
         ["sudo", "docker", "exec", "redroid", "/system/bin/cat",
          "/data/local/tmp/u.xml"],
         capture_output=True, text=True).stdout
 
 
-for _ in range(ROUNDS):
-    time.sleep(4)
-    xml = dump()
-    hit = False
+def nodes(xml):
     for tag in re.findall(r"<node[^>]*>", xml):
         mt = re.search(r'text="([^"]*)"', tag)
+        md = re.search(r'content-desc="([^"]*)"', tag)
         mb = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', tag)
-        if not (mt and mb):
+        if not mb:
             continue
-        t = mt.group(1)
-        if "同意" in t and "不允许" not in t:
-            x1, y1, x2, y2 = map(int, mb.groups())
+        yield ((mt.group(1) if mt else "") + "|" +
+               (md.group(1) if md else ""), *map(int, mb.groups()))
+
+
+for rnd in range(ROUNDS):
+    time.sleep(4)
+    xml = dump()
+    if not xml:
+        print("empty ui dump", flush=True)
+        continue
+    cand = list(nodes(xml))
+    texts = [c[0] for c in cand if c[0].strip("|")]
+    print("round", rnd, "texts", texts[:30], flush=True)
+    hit = False
+    for label, x1, y1, x2, y2 in cand:
+        if any(w.lower() in label.lower() for w in WORDS):
             cx, cy = (x1 + x2) // 2, (y1 + y2) // 2
-            print("tap", t, cx, cy, flush=True)
+            print("tap", label, cx, cy, flush=True)
             gx("input", "tap", str(cx), str(cy))
             hit = True
             break
