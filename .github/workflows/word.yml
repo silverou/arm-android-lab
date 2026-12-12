@@ -12,6 +12,7 @@ on:
         options:
           - probe
           - classdump
+          - memdump
         default: probe
       gpu_mode:
         description: "redroid gpu mode (guest = software/vulkan-pastel, host = host GL)"
@@ -199,7 +200,27 @@ jobs:
           echo "$out" | grep -a Success
           tools/gx.sh "pm path com.hongen.app.word"
 
+      - name: memdump (no frida)
+        if: ${{ inputs.mode == 'memdump' }}
+        run: |
+          set -x
+          PKG=com.hongen.app.word
+          ACT=org.cocos2dx.lua.AppActivity
+          tools/gx.sh "input keyevent 224" || true
+          tools/gx.sh "wm dismiss-keyguard" || true
+          tools/gx.sh "am force-stop $PKG" || true
+          tools/gx.sh "logcat -c" || true
+          tools/gx.sh "am start -n $PKG/$ACT" || true
+          python3 tools/accept_privacy.py 10 || true
+          sleep 25
+          python3 tools/memdump_dump.py || true
+          ls -la memdump_out | head -20 || true
+          tools/gx.sh "logcat -d -v time" > logcat_memdump.txt 2>/dev/null || true
+          grep -aE "0xdead|Fatal signal" logcat_memdump.txt | tail -5 || true
+          tools/gx.sh "am force-stop $PKG" || true
+
       - name: frida setup
+        if: ${{ inputs.mode != 'memdump' }}
         run: |
           set -x
           sudo docker exec redroid /system/bin/sh -c 'setprop service.adb.tcp.port 5555; start adbd' || true
@@ -421,6 +442,9 @@ jobs:
             ss_out
             textdump_out
             wmem_out
+            memdump_out
+            maps.txt
+            logcat_memdump.txt
             boot_diag.txt
             props_image.txt
             hook_probe.txt
