@@ -144,6 +144,43 @@ static jobject get_app(JNIEnv *env) {
     return 0;
 }
 
+static jobject get_loadedapk_loader(JNIEnv *env) {
+    jclass at = (*env)->FindClass(env, "android/app/ActivityThread");
+    if (!at) { (*env)->ExceptionClear(env); return 0; }
+    jmethodID cur = (*env)->GetStaticMethodID(
+        env, at, "currentActivityThread", "()Landroid/app/ActivityThread;");
+    jobject th = (*env)->CallStaticObjectMethod(env, at, cur);
+    if ((*env)->ExceptionCheck(env) || !th) { (*env)->ExceptionClear(env); return 0; }
+    jfieldID f = (*env)->GetFieldID(env, at, "mBoundApplication",
+                                    "Landroid/app/ActivityThread$AppBindData;");
+    jobject bind = f ? (*env)->GetObjectField(env, th, f) : 0;
+    if ((*env)->ExceptionCheck(env) || !bind) { (*env)->ExceptionClear(env); return 0; }
+    jclass bc = (*env)->FindClass(env, "android/app/ActivityThread$AppBindData");
+    jfieldID fi = (*env)->GetFieldID(env, bc, "info", "Landroid/app/LoadedApk;");
+    jobject info = fi ? (*env)->GetObjectField(env, bind, fi) : 0;
+    if ((*env)->ExceptionCheck(env) || !info) { (*env)->ExceptionClear(env); return 0; }
+    jclass lc = (*env)->FindClass(env, "android/app/LoadedApk");
+    jfieldID fl = (*env)->GetFieldID(env, lc, "mClassLoader",
+                                     "Ljava/lang/ClassLoader;");
+    jobject loader = fl ? (*env)->GetObjectField(env, info, fl) : 0;
+    if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); return 0; }
+    return loader;
+}
+
+static void log_obj(JNIEnv *env, jobject o, const char *tag) {
+    if (!o) { logmsg(tag, 0); return; }
+    jclass c = (*env)->GetObjectClass(env, o);
+    jmethodID n = (*env)->GetMethodID(env, c, "getName", "()Ljava/lang/String;");
+    jstring s = (*env)->CallObjectMethod(env, c, n);
+    const char *u = s ? (*env)->GetStringUTFChars(env, s, 0) : 0;
+    if (u) {
+        __android_log_print(4, "injdu", "%s %s", tag, u);
+        (*env)->ReleaseStringUTFChars(env, s, u);
+    }
+    if (s) (*env)->DeleteLocalRef(env, s);
+    (*env)->DeleteLocalRef(env, c);
+}
+
 static void *worker(void *arg) {
     (void)arg;
     JNIEnv *env = 0;
@@ -176,6 +213,10 @@ static void *worker(void *arg) {
         return 0;
     }
     logmsg("loader ok", 0);
+    log_obj(env, loader, "ctxloader");
+    jobject alt = get_loadedapk_loader(env);
+    log_obj(env, alt, "apkloader");
+    if (alt) loader = alt;
     jclass cl = (*env)->FindClass(env, "java/lang/ClassLoader");
     jmethodID lc = (*env)->GetMethodID(env, cl, "loadClass",
                                        "(Ljava/lang/String;)Ljava/lang/Class;");
@@ -200,6 +241,10 @@ static void *worker(void *arg) {
             if (js) {
                 jobject c = (*env)->CallObjectMethod(env, loader, lc, js);
                 if ((*env)->ExceptionCheck(env)) {
+                    if (err < 5) {
+                        __android_log_print(4, "injdu", "ERRCLASS %s", p);
+                        (*env)->ExceptionDescribe(env);
+                    }
                     (*env)->ExceptionClear(env);
                     err++;
                 } else {
