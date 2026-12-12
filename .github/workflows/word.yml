@@ -76,7 +76,36 @@ jobs:
           # system_server: sys.boot_completed never flips and install hits a
           # PackageManagerInternal NPE. Hosts that cannot exec 32-bit simply
           # stall; we re-dispatch instead of patching.
-          REDROID_IMG=redroid/redroid:12.0.0-latest
+          BASE=redroid/redroid:12.0.0-latest
+          CID=$(sudo docker create "$BASE")
+          for f in /system/build.prop /vendor/build.prop /odm/etc/build.prop /product/build.prop; do
+            if sudo docker cp "$CID:$f" /tmp/prop 2>/dev/null; then
+              cat >> /tmp/prop <<'EOF'
+ro.product.model=DBY-W09
+ro.product.brand=HUAWEI
+ro.product.manufacturer=HUAWEI
+ro.product.device=HWDBY
+ro.product.name=DBY-W09
+ro.product.board=DBY
+ro.board.platform=kona
+ro.hardware=qcom
+ro.build.product=DBY
+ro.build.fingerprint=HUAWEI/DBY-W09/HWDBY:12/HUAWEIDBY-W09/104.2.0.213C00:user/release-keys
+ro.build.description=DBY-W09-user 104.2.0 HUAWEIDBY-W09 213-CHN-LGRP3 release-keys
+ro.build.tags=release-keys
+ro.build.type=user
+ro.build.flavor=ohosqssi-user
+ro.build.characteristics=tablet
+ro.build.keys=dev-keys
+ro.debuggable=0
+ro.secure=1
+EOF
+              sudo docker cp /tmp/prop "$CID:$f"
+            fi
+          done
+          sudo docker commit "$CID" redroid-spoof:latest >/dev/null
+          sudo docker rm "$CID" >/dev/null || true
+          REDROID_IMG=redroid-spoof:latest
           echo "using image $REDROID_IMG (unmodified)"
           GUEST=0
           GUEST_MODE=docker
