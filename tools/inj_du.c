@@ -274,11 +274,48 @@ static int click_text_rec(JNIEnv *env, jobject view, const char *word,
                         jclass vc = (*env)->FindClass(env, "android/view/View");
                         jmethodID pc = (*env)->GetMethodID(env, vc,
                                                            "performClick", "()Z");
-                        if (pc) (*env)->CallBooleanMethod(env, view, pc);
-                        if ((*env)->ExceptionCheck(env))
-                            (*env)->ExceptionClear(env);
-                        hit = 1;
-                        __android_log_print(4, "injdu", "privacy click");
+                        jmethodID pp = (*env)->GetMethodID(
+                            env, vc, "getParent", "()Landroid/view/ViewParent;");
+                        jobject chain[4] = {0, 0, 0, 0};
+                        chain[0] = view;
+                        int clen = 1;
+                        while (clen < 4) {
+                            jobject par = pp ? (*env)->CallObjectMethod(
+                                env, chain[clen - 1], pp) : 0;
+                            if ((*env)->ExceptionCheck(env)) {
+                                (*env)->ExceptionClear(env); par = 0;
+                            }
+                            if (!par) break;
+                            if (!(*env)->IsInstanceOf(env, par, vc)) {
+                                (*env)->DeleteLocalRef(env, par);
+                                break;
+                            }
+                            chain[clen++] = par;
+                        }
+                        for (int lvl = 0; lvl < clen; lvl++) {
+                            jboolean r = pc ? (*env)->CallBooleanMethod(
+                                env, chain[lvl], pc) : 0;
+                            if ((*env)->ExceptionCheck(env)) {
+                                (*env)->ExceptionClear(env); r = 0;
+                            }
+                            jclass cc = (*env)->GetObjectClass(env, chain[lvl]);
+                            jclass clsClass = (*env)->FindClass(env, "java/lang/Class");
+                            jmethodID nm = clsClass ? (*env)->GetMethodID(
+                                env, clsClass, "getName", "()Ljava/lang/String;") : 0;
+                            jstring ns = nm ? (*env)->CallObjectMethod(env, cc, nm) : 0;
+                            const char *cnu = ns
+                                ? (*env)->GetStringUTFChars(env, ns, 0) : 0;
+                            __android_log_print(4, "injdu", "click lvl%d r=%d %s",
+                                                lvl, (int)r, cnu ? cnu : "?");
+                            if (cnu) (*env)->ReleaseStringUTFChars(env, ns, cnu);
+                            if (ns) (*env)->DeleteLocalRef(env, ns);
+                            if (clsClass) (*env)->DeleteLocalRef(env, clsClass);
+                            if (cc) (*env)->DeleteLocalRef(env, cc);
+                            if (r) { hit = 1; break; }
+                        }
+                        for (int lvl = 1; lvl < clen; lvl++) {
+                            (*env)->DeleteLocalRef(env, chain[lvl]);
+                        }
                     }
                     (*env)->ReleaseStringUTFChars(env, s, u);
                 }
