@@ -588,6 +588,66 @@ static jobject act_loader(JNIEnv *env) {
     return ldr;
 }
 
+static int run_force(JNIEnv *env, jobject parent, jmethodID lc) {
+    jclass dcl = (*env)->FindClass(env, "dalvik/system/DexClassLoader");
+    jmethodID ctor = dcl ? (*env)->GetMethodID(
+        env, dcl, "<init>",
+        "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;"
+        "Ljava/lang/ClassLoader;)V") : 0;
+    jstring p = (*env)->NewStringUTF(
+        env, "/data/user/0/com.hongen.app.word/files/force.dex");
+    jstring o = (*env)->NewStringUTF(
+        env, "/data/user/0/com.hongen.app.word/files/dexopt");
+    if (!dcl || !ctor || !p || !o) {
+        (*env)->ExceptionClear(env);
+        logmsg("force setup fail", 0);
+        return -1;
+    }
+    jobject dl = (*env)->NewObject(env, dcl, ctor, p, o, (jobject)0, parent);
+    if ((*env)->ExceptionCheck(env) || !dl) {
+        (*env)->ExceptionClear(env);
+        logmsg("force dcl fail", 0);
+        return -2;
+    }
+    jstring cn = (*env)->NewStringUTF(env, "force.Force");
+    jobject fc = cn ? (*env)->CallObjectMethod(env, dl, lc, cn) : 0;
+    if ((*env)->ExceptionCheck(env) || !fc) {
+        (*env)->ExceptionClear(env);
+        logmsg("force class fail", 0);
+        return -3;
+    }
+    int ok = 0, fail = 0;
+    char nm[8] = {'f', 0, 0, 0, 0};
+    for (int i = 0; i < 64; i++) {
+        nm[1] = (char)('0' + (i / 100) % 10);
+        nm[2] = (char)('0' + (i / 10) % 10);
+        nm[3] = (char)('0' + i % 10);
+        jmethodID m = (*env)->GetStaticMethodID(env, (jclass)fc, nm, "()V");
+        if (!m) {
+            (*env)->ExceptionClear(env);
+            if (i >= 58) break;
+            fail++;
+            continue;
+        }
+        (*env)->CallStaticVoidMethod(env, (jclass)fc, m);
+        if ((*env)->ExceptionCheck(env)) {
+            (*env)->ExceptionClear(env);
+            fail++;
+        } else {
+            ok++;
+        }
+    }
+    logmsg("force ok", (unsigned)ok);
+    logmsg("force fail", (unsigned)fail);
+    (*env)->DeleteLocalRef(env, fc);
+    if (cn) (*env)->DeleteLocalRef(env, cn);
+    (*env)->DeleteLocalRef(env, dl);
+    (*env)->DeleteLocalRef(env, p);
+    (*env)->DeleteLocalRef(env, o);
+    (*env)->DeleteLocalRef(env, dcl);
+    return ok;
+}
+
 static void *worker(void *arg) {
     (void)arg;
     JNIEnv *env = 0;
@@ -660,6 +720,8 @@ static void *worker(void *arg) {
         if (chosen) loader = chosen;
         else logmsg("no probe loader", 0);
     }
+    run_force(env, loader, lc);
+    sleep_s(3);
     {
         jstring cn = (*env)->NewStringUTF(env, "org.cocos2dx.utils.PSNative");
         jobject pcls = cn ? (*env)->CallObjectMethod(env, loader, lc, cn) : 0;
