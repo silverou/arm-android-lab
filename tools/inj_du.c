@@ -242,6 +242,124 @@ static jobject find_loader_by_field(JNIEnv *env, jobject app, jclass clCL,
     return found;
 }
 
+static int str_has(const char *hay, const char *needle) {
+    if (!hay || !needle) return 0;
+    for (; *hay; hay++) {
+        const char *h = hay, *n = needle;
+        while (*h && *n && *h == *n) { h++; n++; }
+        if (!*n) return 1;
+    }
+    return 0;
+}
+
+static int click_text_rec(JNIEnv *env, jobject view, const char *word,
+                          int depth, int *budget) {
+    if (!view || depth > 40 || --(*budget) <= 0) return 0;
+    jclass tv = (*env)->FindClass(env, "android/widget/TextView");
+    jclass vg = (*env)->FindClass(env, "android/view/ViewGroup");
+    jclass obj = (*env)->FindClass(env, "java/lang/Object");
+    int hit = 0;
+    if (tv && (*env)->IsInstanceOf(env, view, tv)) {
+        jmethodID gt = (*env)->GetMethodID(env, tv, "getText",
+                                           "()Ljava/lang/CharSequence;");
+        jobject cs = gt ? (*env)->CallObjectMethod(env, view, gt) : 0;
+        if (cs && !(*env)->ExceptionCheck(env)) {
+            jmethodID ts = (*env)->GetMethodID(env, obj, "toString",
+                                               "()Ljava/lang/String;");
+            jstring s = ts ? (*env)->CallObjectMethod(env, cs, ts) : 0;
+            if (s && !(*env)->ExceptionCheck(env)) {
+                const char *u = (*env)->GetStringUTFChars(env, s, 0);
+                if (u) {
+                    if (str_has(u, word)) {
+                        jclass vc = (*env)->FindClass(env, "android/view/View");
+                        jmethodID pc = (*env)->GetMethodID(env, vc,
+                                                           "performClick", "()Z");
+                        if (pc) (*env)->CallBooleanMethod(env, view, pc);
+                        if ((*env)->ExceptionCheck(env))
+                            (*env)->ExceptionClear(env);
+                        hit = 1;
+                        __android_log_print(4, "injdu", "privacy click");
+                    }
+                    (*env)->ReleaseStringUTFChars(env, s, u);
+                }
+            }
+            if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+            if (s) (*env)->DeleteLocalRef(env, s);
+        } else if ((*env)->ExceptionCheck(env)) {
+            (*env)->ExceptionClear(env);
+        }
+        if (cs) (*env)->DeleteLocalRef(env, cs);
+    } else if (vg && (*env)->IsInstanceOf(env, view, vg)) {
+        jmethodID gc = (*env)->GetMethodID(env, vg, "getChildCount", "()I");
+        jmethodID ga = (*env)->GetMethodID(env, vg, "getChildAt",
+                                           "(I)Landroid/view/View;");
+        if (gc && ga) {
+            jint n = (*env)->CallIntMethod(env, view, gc);
+            if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); n = 0; }
+            for (jint i = 0; i < n && !hit; i++) {
+                jobject ch = (*env)->CallObjectMethod(env, view, ga, i);
+                if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); break; }
+                hit = click_text_rec(env, ch, word, depth + 1, budget);
+                if (ch) (*env)->DeleteLocalRef(env, ch);
+            }
+        }
+    }
+    if (tv) (*env)->DeleteLocalRef(env, tv);
+    if (vg) (*env)->DeleteLocalRef(env, vg);
+    if (obj) (*env)->DeleteLocalRef(env, obj);
+    return hit;
+}
+
+static int try_accept_privacy(JNIEnv *env) {
+    jclass at = (*env)->FindClass(env, "android/app/ActivityThread");
+    if (!at) { (*env)->ExceptionClear(env); return -1; }
+    jmethodID cur = (*env)->GetStaticMethodID(
+        env, at, "currentActivityThread", "()Landroid/app/ActivityThread;");
+    jobject th = cur ? (*env)->CallStaticObjectMethod(env, at, cur) : 0;
+    jfieldID fm = (*env)->GetFieldID(env, at, "mActivities",
+                                     "Landroid/util/ArrayMap;");
+    jobject map = fm ? (*env)->GetObjectField(env, th, fm) : 0;
+    if ((*env)->ExceptionCheck(env) || !map) {
+        (*env)->ExceptionClear(env); logmsg("no activities", 0); return -2;
+    }
+    jclass am = (*env)->FindClass(env, "android/util/ArrayMap");
+    jmethodID sz = (*env)->GetMethodID(env, am, "size", "()I");
+    jmethodID va = (*env)->GetMethodID(env, am, "valueAt",
+                                       "(I)Ljava/lang/Object;");
+    jclass rc = (*env)->FindClass(env, "android/app/ActivityThread$ActivityClientRecord");
+    jfieldID fa = (*env)->GetFieldID(env, rc, "activity", "Landroid/app/Activity;");
+    jclass ac = (*env)->FindClass(env, "android/app/Activity");
+    jmethodID gw = (*env)->GetMethodID(env, ac, "getWindow",
+                                       "()Landroid/view/Window;");
+    jclass wc = (*env)->FindClass(env, "android/view/Window");
+    jmethodID gd = (*env)->GetMethodID(env, wc, "getDecorView",
+                                       "()Landroid/view/View;");
+    jint n = sz ? (*env)->CallIntMethod(env, map, sz) : 0;
+    if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); n = 0; }
+    int clicked = 0;
+    for (jint i = 0; i < n && !clicked; i++) {
+        jobject per = va ? (*env)->CallObjectMethod(env, map, va, i) : 0;
+        if ((*env)->ExceptionCheck(env) || !per) { (*env)->ExceptionClear(env); continue; }
+        jobject act = fa ? (*env)->GetObjectField(env, per, fa) : 0;
+        if (act) {
+            jobject win = gw ? (*env)->CallObjectMethod(env, act, gw) : 0;
+            jobject dec = (win && gd) ? (*env)->CallObjectMethod(env, win, gd) : 0;
+            if (dec) {
+                int budget = 2000;
+                clicked = click_text_rec(env, dec, "同意", 0, &budget);
+                (*env)->DeleteLocalRef(env, dec);
+            }
+            if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+            if (win) (*env)->DeleteLocalRef(env, win);
+            (*env)->DeleteLocalRef(env, act);
+        }
+        if (per) (*env)->DeleteLocalRef(env, per);
+    }
+    (*env)->DeleteLocalRef(env, map);
+    (*env)->DeleteLocalRef(env, at);
+    return clicked;
+}
+
 static void *worker(void *arg) {
     (void)arg;
     JNIEnv *env = 0;
@@ -291,6 +409,13 @@ static void *worker(void *arg) {
             logmsg("no loader can load AppActivity", 0);
         }
     }
+    for (int i = 0; i < 5; i++) {
+        int c = try_accept_privacy(env);
+        logmsg("privacy attempt", (unsigned)c);
+        if (c > 0) break;
+        sleep_s(8);
+    }
+    sleep_s(12);
     static char list[4 * 1024 * 1024];
     int len = read_all(LIST, list, sizeof(list));
     if (len <= 0) {
