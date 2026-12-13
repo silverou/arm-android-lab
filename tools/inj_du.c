@@ -252,6 +252,44 @@ static int str_has(const char *hay, const char *needle) {
     return 0;
 }
 
+static void dispatch_tap(JNIEnv *env, jobject view, float x, float y) {
+    if (!view) return;
+    jclass me = (*env)->FindClass(env, "android/view/MotionEvent");
+    jclass sc = (*env)->FindClass(env, "android/os/SystemClock");
+    jclass vc = (*env)->GetObjectClass(env, view);
+    if (!me || !sc || !vc) { (*env)->ExceptionClear(env); return; }
+    jmethodID um = (*env)->GetStaticMethodID(env, sc, "uptimeMillis", "()J");
+    jmethodID ob = (*env)->GetStaticMethodID(
+        env, me, "obtain", "(JJIFFI)Landroid/view/MotionEvent;");
+    jmethodID dt = (*env)->GetMethodID(env, vc, "dispatchTouchEvent",
+                                       "(Landroid/view/MotionEvent;)Z");
+    if (!um || !ob || !dt) {
+        (*env)->ExceptionClear(env);
+        (*env)->DeleteLocalRef(env, vc);
+        (*env)->DeleteLocalRef(env, me);
+        (*env)->DeleteLocalRef(env, sc);
+        return;
+    }
+    jlong t = (*env)->CallStaticLongMethod(env, sc, um);
+    for (int act = 0; act <= 1; act++) {
+        jobject ev = (*env)->CallStaticObjectMethod(env, me, ob, t, t +
+                                                    (jlong)act * 40, act, x, y, 0);
+        if (ev && !(*env)->ExceptionCheck(env)) {
+            (*env)->CallBooleanMethod(env, view, dt, ev);
+            if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+            jmethodID rc = (*env)->GetMethodID(env, me, "recycle", "()V");
+            if (rc) (*env)->CallVoidMethod(env, ev, rc);
+            if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+        } else if ((*env)->ExceptionCheck(env)) {
+            (*env)->ExceptionClear(env);
+        }
+        if (ev) (*env)->DeleteLocalRef(env, ev);
+    }
+    (*env)->DeleteLocalRef(env, vc);
+    (*env)->DeleteLocalRef(env, me);
+    (*env)->DeleteLocalRef(env, sc);
+}
+
 static int click_text_rec(JNIEnv *env, jobject view, const char *word,
                           int depth, int *budget) {
     if (!view || depth > 40 || --(*budget) <= 0) return 0;
@@ -313,6 +351,26 @@ static int click_text_rec(JNIEnv *env, jobject view, const char *word,
                             if (cc) (*env)->DeleteLocalRef(env, cc);
                             if (r) { hit = 1; break; }
                         }
+                        if (!hit) {
+                            for (int lvl = 0; lvl < clen && !hit; lvl++) {
+                                jclass vv = (*env)->GetObjectClass(env, chain[lvl]);
+                                jmethodID gw = vv ? (*env)->GetMethodID(
+                                    env, vv, "getWidth", "()I") : 0;
+                                jmethodID gh = vv ? (*env)->GetMethodID(
+                                    env, vv, "getHeight", "()I") : 0;
+                                jint w = gw ? (*env)->CallIntMethod(env, chain[lvl], gw) : 0;
+                                jint h = gh ? (*env)->CallIntMethod(env, chain[lvl], gh) : 0;
+                                if ((*env)->ExceptionCheck(env)) {
+                                    (*env)->ExceptionClear(env); w = h = 0;
+                                }
+                                __android_log_print(4, "injdu",
+                                    "touch lvl%d %dx%d", lvl, (int)w, (int)h);
+                                if (w > 0 && h > 0)
+                                    dispatch_tap(env, chain[lvl], w / 2.0f, h / 2.0f);
+                                if (vv) (*env)->DeleteLocalRef(env, vv);
+                            }
+                            hit = 1;
+                        }
                         for (int lvl = 1; lvl < clen; lvl++) {
                             (*env)->DeleteLocalRef(env, chain[lvl]);
                         }
@@ -333,11 +391,13 @@ static int click_text_rec(JNIEnv *env, jobject view, const char *word,
         if (gc && ga) {
             jint n = (*env)->CallIntMethod(env, view, gc);
             if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); n = 0; }
-            for (jint i = 0; i < n && !hit; i++) {
+            for (jint i = 0; i < n; i++) {
                 jobject ch = (*env)->CallObjectMethod(env, view, ga, i);
                 if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); break; }
-                hit = click_text_rec(env, ch, word, depth + 1, budget);
+                int r = click_text_rec(env, ch, word, depth + 1, budget);
+                if (r) hit = 1;
                 if (ch) (*env)->DeleteLocalRef(env, ch);
+                if (*budget <= 0) break;
             }
         }
     }
@@ -384,6 +444,42 @@ static int try_accept_privacy(JNIEnv *env) {
             if (dec) {
                 int budget = 2000;
                 clicked = click_text_rec(env, dec, "同意", 0, &budget);
+                int is_priv = 0;
+                {
+                    jclass ac2 = (*env)->GetObjectClass(env, act);
+                    jclass ccls = (*env)->FindClass(env, "java/lang/Class");
+                    jmethodID nm = ccls ? (*env)->GetMethodID(
+                        env, ccls, "getName", "()Ljava/lang/String;") : 0;
+                    jstring ns = nm ? (*env)->CallObjectMethod(env, ac2, nm) : 0;
+                    const char *cnu = ns ? (*env)->GetStringUTFChars(env, ns, 0) : 0;
+                    if (cnu) {
+                        is_priv = str_has(cnu, "Privacy");
+                        (*env)->ReleaseStringUTFChars(env, ns, cnu);
+                    }
+                    if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+                    if (ns) (*env)->DeleteLocalRef(env, ns);
+                    if (ccls) (*env)->DeleteLocalRef(env, ccls);
+                    if (ac2) (*env)->DeleteLocalRef(env, ac2);
+                }
+                if (clicked > 0 || is_priv) {
+                    jclass vv = (*env)->GetObjectClass(env, dec);
+                    jmethodID gw = vv ? (*env)->GetMethodID(env, vv,
+                                                            "getWidth", "()I") : 0;
+                    jmethodID gh = vv ? (*env)->GetMethodID(env, vv,
+                                                            "getHeight", "()I") : 0;
+                    jint w = gw ? (*env)->CallIntMethod(env, dec, gw) : 0;
+                    jint h = gh ? (*env)->CallIntMethod(env, dec, gh) : 0;
+                    if ((*env)->ExceptionCheck(env)) {
+                        (*env)->ExceptionClear(env); w = h = 0;
+                    }
+                    if (w > 0 && h > 0) {
+                        __android_log_print(4, "injdu", "blind tap %dx%d",
+                                            (int)w, (int)h);
+                        dispatch_tap(env, dec, w * 593.0f / 1280.0f,
+                                     h * 572.0f / 720.0f);
+                    }
+                    if (vv) (*env)->DeleteLocalRef(env, vv);
+                }
                 (*env)->DeleteLocalRef(env, dec);
             }
             if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
