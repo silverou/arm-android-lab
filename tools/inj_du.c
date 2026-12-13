@@ -428,6 +428,7 @@ static int try_accept_privacy(JNIEnv *env) {
     jclass ac = (*env)->FindClass(env, "android/app/Activity");
     jmethodID gw = (*env)->GetMethodID(env, ac, "getWindow",
                                        "()Landroid/view/Window;");
+    jmethodID mfin = (*env)->GetMethodID(env, ac, "isFinishing", "()Z");
     jclass wc = (*env)->FindClass(env, "android/view/Window");
     jmethodID gd = (*env)->GetMethodID(env, wc, "getDecorView",
                                        "()Landroid/view/View;");
@@ -439,56 +440,42 @@ static int try_accept_privacy(JNIEnv *env) {
         if ((*env)->ExceptionCheck(env) || !per) { (*env)->ExceptionClear(env); continue; }
         jobject act = fa ? (*env)->GetObjectField(env, per, fa) : 0;
         if (act) {
-            jobject win = gw ? (*env)->CallObjectMethod(env, act, gw) : 0;
-            jobject dec = (win && gd) ? (*env)->CallObjectMethod(env, win, gd) : 0;
-            if (dec) {
-                int budget = 2000;
-                static const char *words[] = {"同意", "确定", "我知道了",
-                                              "继续", "我知道了"};
-                clicked = 0;
-                for (int wi = 0; wi < 4 && !clicked; wi++) {
-                    clicked = click_text_rec(env, dec, words[wi], 0, &budget);
+            int is_priv = 0;
+            {
+                jclass ac2 = (*env)->GetObjectClass(env, act);
+                jclass ccls = (*env)->FindClass(env, "java/lang/Class");
+                jmethodID nm = ccls ? (*env)->GetMethodID(
+                    env, ccls, "getName", "()Ljava/lang/String;") : 0;
+                jstring ns = nm ? (*env)->CallObjectMethod(env, ac2, nm) : 0;
+                const char *cnu = ns ? (*env)->GetStringUTFChars(env, ns, 0) : 0;
+                if (cnu) {
+                    is_priv = str_has(cnu, "Privacy");
+                    (*env)->ReleaseStringUTFChars(env, ns, cnu);
                 }
-                int is_priv = 0;
-                {
-                    jclass ac2 = (*env)->GetObjectClass(env, act);
-                    jclass ccls = (*env)->FindClass(env, "java/lang/Class");
-                    jmethodID nm = ccls ? (*env)->GetMethodID(
-                        env, ccls, "getName", "()Ljava/lang/String;") : 0;
-                    jstring ns = nm ? (*env)->CallObjectMethod(env, ac2, nm) : 0;
-                    const char *cnu = ns ? (*env)->GetStringUTFChars(env, ns, 0) : 0;
-                    if (cnu) {
-                        is_priv = str_has(cnu, "Privacy");
-                        (*env)->ReleaseStringUTFChars(env, ns, cnu);
-                    }
-                    if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
-                    if (ns) (*env)->DeleteLocalRef(env, ns);
-                    if (ccls) (*env)->DeleteLocalRef(env, ccls);
-                    if (ac2) (*env)->DeleteLocalRef(env, ac2);
-                }
-                if (is_priv) {
-                    jclass vv = (*env)->GetObjectClass(env, dec);
-                    jmethodID gw = vv ? (*env)->GetMethodID(env, vv,
-                                                            "getWidth", "()I") : 0;
-                    jmethodID gh = vv ? (*env)->GetMethodID(env, vv,
-                                                            "getHeight", "()I") : 0;
-                    jint w = gw ? (*env)->CallIntMethod(env, dec, gw) : 0;
-                    jint h = gh ? (*env)->CallIntMethod(env, dec, gh) : 0;
-                    if ((*env)->ExceptionCheck(env)) {
-                        (*env)->ExceptionClear(env); w = h = 0;
-                    }
-                    if (w > 0 && h > 0) {
-                        __android_log_print(4, "injdu", "blind tap %dx%d",
-                                            (int)w, (int)h);
-                        dispatch_tap(env, dec, w * 593.0f / 1280.0f,
-                                     h * 572.0f / 720.0f);
-                    }
-                    if (vv) (*env)->DeleteLocalRef(env, vv);
-                }
-                (*env)->DeleteLocalRef(env, dec);
+                if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+                if (ns) (*env)->DeleteLocalRef(env, ns);
+                if (ccls) (*env)->DeleteLocalRef(env, ccls);
+                if (ac2) (*env)->DeleteLocalRef(env, ac2);
             }
-            if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
-            if (win) (*env)->DeleteLocalRef(env, win);
+            jboolean finishing = mfin ? (*env)->CallBooleanMethod(env, act, mfin) : 0;
+            if ((*env)->ExceptionCheck(env)) {
+                (*env)->ExceptionClear(env); finishing = 1;
+            }
+            if (is_priv && !finishing) {
+                jobject win = gw ? (*env)->CallObjectMethod(env, act, gw) : 0;
+                jobject dec = (win && gd) ? (*env)->CallObjectMethod(env, win, gd) : 0;
+                if (dec) {
+                    int budget = 2000;
+                    static const char *words[] = {"同意", "确定", "继续", "我知道了"};
+                    clicked = 0;
+                    for (int wi = 0; wi < 4 && !clicked; wi++) {
+                        clicked = click_text_rec(env, dec, words[wi], 0, &budget);
+                    }
+                    (*env)->DeleteLocalRef(env, dec);
+                }
+                if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+                if (win) (*env)->DeleteLocalRef(env, win);
+            }
             (*env)->DeleteLocalRef(env, act);
         }
         if (per) (*env)->DeleteLocalRef(env, per);
