@@ -272,7 +272,9 @@ jobs:
           done
           ls -l shot*.png 2>/dev/null || true
           tools/gx.sh "logcat -d -v time" > logcat_inject.txt 2>/dev/null || true
+          tools/gx.sh "logcat -d -b crash -v time" > crash_inject.txt 2>/dev/null || true
           grep -a "injdu\|libdu\|CANNOT LINK\|0xdead\|Fatal signal" logcat_inject.txt | tail -30 || true
+          tail -40 crash_inject.txt || true
           tools/gx.sh "am force-stop $PKG" || true
 
       - name: memdump (no frida)
@@ -540,6 +542,7 @@ jobs:
             pm_help.txt
             load_log.txt
             logcat_inject.txt
+            crash_inject.txt
             shot*.png
             logcat_memdump.txt
             boot_diag.txt
