@@ -290,6 +290,20 @@ static void dispatch_tap(JNIEnv *env, jobject view, float x, float y) {
     (*env)->DeleteLocalRef(env, sc);
 }
 
+static int str_eq_trim(const char *a, const char *b) {
+    if (!a || !b) return 0;
+    while (*a == ' ' || *a == '\n' || *a == '\t') a++;
+    size_t lb = 0;
+    while (b[lb]) lb++;
+    size_t la = 0;
+    while (a[la]) la++;
+    while (la && (a[la - 1] == ' ' || a[la - 1] == '\n' ||
+                  a[la - 1] == '\t')) la--;
+    if (la != lb) return 0;
+    for (size_t i = 0; i < la; i++) if (a[i] != b[i]) return 0;
+    return 1;
+}
+
 static int click_text_rec(JNIEnv *env, jobject view, const char *word,
                           int depth, int *budget) {
     if (!view || depth > 40 || --(*budget) <= 0) return 0;
@@ -308,7 +322,8 @@ static int click_text_rec(JNIEnv *env, jobject view, const char *word,
             if (s && !(*env)->ExceptionCheck(env)) {
                 const char *u = (*env)->GetStringUTFChars(env, s, 0);
                 if (u) {
-                    if (str_has(u, word)) {
+                    if (str_eq_trim(u, word) && !str_has(u, "不同意") &&
+                        !str_has(u, "取消")) {
                         jclass vc = (*env)->FindClass(env, "android/view/View");
                         jmethodID pc = (*env)->GetMethodID(env, vc,
                                                            "performClick", "()Z");
