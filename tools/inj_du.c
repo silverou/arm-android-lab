@@ -686,8 +686,7 @@ static int dump_own_dexes(void) {
     char *line = maps;
     while (*line) {
         char *nl = line;
-        while (*nl && *nl != '
-') nl++;
+        while (*nl && *nl != 10) nl++;
         int last = (*nl == 0);
         *nl = 0;
         char *sp = line;
@@ -720,8 +719,7 @@ static int dump_own_dexes(void) {
                 total += (unsigned)got;
                 for (long i = 0; i + 120 < got; i++) {
                     if (buf[i] != 'd' || buf[i + 1] != 'e' || buf[i + 2] != 'x' ||
-                        buf[i + 3] != '
-' || buf[i + 4] != '0' ||
+                        buf[i + 3] != 10 || buf[i + 4] != '0' ||
                         buf[i + 5] < '3' || buf[i + 5] > '9') continue;
                     unsigned fsz = (unsigned)(unsigned char)buf[i + 32] |
                         ((unsigned)(unsigned char)buf[i + 33] << 8) |
