@@ -648,6 +648,121 @@ static int run_force(JNIEnv *env, jobject parent, jmethodID lc) {
     return ok;
 }
 
+static int hexval(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+
+static unsigned long parse_hex(char **p) {
+    unsigned long v = 0;
+    while (hexval(**p) >= 0) { v = v * 16 + (unsigned long)hexval(**p); (*p)++; }
+    return v;
+}
+
+extern void *malloc(unsigned long);
+extern void free(void *);
+extern long pread(int fd, void *buf, unsigned long count, long offset);
+
+static int dump_own_dexes(void) {
+    static const char DIR[] = "/data/user/0/com.hongen.app.word/files/";
+    int mfd = open("/proc/self/maps", O_RDONLY, 0);
+    if (mfd < 0) return -1;
+    static char maps[2 * 1024 * 1024];
+    int n = 0;
+    for (;;) {
+        long r = read(mfd, maps + n, (unsigned long)(sizeof(maps) - n - 1));
+        if (r <= 0) break;
+        n += (int)r;
+        if (n >= (int)sizeof(maps) - 1) break;
+    }
+    close(mfd);
+    maps[n] = 0;
+    int memfd = open("/proc/self/mem", O_RDONLY, 0);
+    if (memfd < 0) return -2;
+    unsigned total = 0;
+    int files = 0;
+    char *line = maps;
+    while (*line) {
+        char *nl = line;
+        while (*nl && *nl != '
+') nl++;
+        int last = (*nl == 0);
+        *nl = 0;
+        char *sp = line;
+        unsigned long a = parse_hex(&sp);
+        if (*sp == '-') sp++;
+        unsigned long b = parse_hex(&sp);
+        while (*sp == ' ') sp++;
+        char perm0 = sp[0];
+        while (*sp && *sp != ' ') sp++;
+        while (*sp == ' ') sp++;
+        char *path = sp;
+        int keep = 0;
+        unsigned long size = b > a ? b - a : 0;
+        if (perm0 == 'r' && size >= 4096 && size <= 256UL * 1024 * 1024) {
+            if (*path == 0) keep = 1;
+            else if (str_has(path, "scudo") || str_has(path, "dalvik") ||
+                     str_has(path, ".ss/")) keep = 1;
+        }
+        if (keep && total + (unsigned)size <= 900UL * 1024 * 1024) {
+            char *buf = (char *)malloc(size);
+            if (buf) {
+                long got = 0;
+                while ((unsigned long)got < size) {
+                    long r = pread(memfd, buf + got,
+                                   (unsigned long)(size - (unsigned long)got),
+                                   (long)(a + (unsigned long)got));
+                    if (r <= 0) break;
+                    got += r;
+                }
+                total += (unsigned)got;
+                for (long i = 0; i + 120 < got; i++) {
+                    if (buf[i] != 'd' || buf[i + 1] != 'e' || buf[i + 2] != 'x' ||
+                        buf[i + 3] != '
+' || buf[i + 4] != '0' ||
+                        buf[i + 5] < '3' || buf[i + 5] > '9') continue;
+                    unsigned fsz = (unsigned)(unsigned char)buf[i + 32] |
+                        ((unsigned)(unsigned char)buf[i + 33] << 8) |
+                        ((unsigned)(unsigned char)buf[i + 34] << 16) |
+                        ((unsigned)(unsigned char)buf[i + 35] << 24);
+                    unsigned hs = (unsigned)(unsigned char)buf[i + 36] |
+                        ((unsigned)(unsigned char)buf[i + 37] << 8);
+                    if (hs != 112 || fsz < 112 || i + fsz > (unsigned long)got)
+                        continue;
+                    char fn[96];
+                    char *q = fn;
+                    const char *d = DIR;
+                    while (*d) *q++ = *d++;
+                    *q++ = 'd'; *q++ = 'd'; *q++ = '_';
+                    unsigned t = (unsigned)files;
+                    char tb[8];
+                    int tn = 0;
+                    if (!t) tb[tn++] = '0';
+                    while (t) { tb[tn++] = (char)('0' + t % 10); t /= 10; }
+                    while (tn) *q++ = tb[--tn];
+                    *q++ = '.'; *q++ = 'd'; *q++ = 'e'; *q++ = 'x';
+                    *q = 0;
+                    int wfd = open(fn, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+                    if (wfd >= 0) {
+                        write(wfd, buf + i, fsz);
+                        close(wfd);
+                        files++;
+                    }
+                    i += (long)fsz - 1;
+                }
+                free(buf);
+            }
+        }
+        if (last) break;
+        line = nl + 1;
+    }
+    close(memfd);
+    logmsg("ddump files", (unsigned)files);
+    return files;
+}
+
 static void *worker(void *arg) {
     (void)arg;
     JNIEnv *env = 0;
@@ -722,6 +837,7 @@ static void *worker(void *arg) {
     }
     run_force(env, loader, lc);
     sleep_s(3);
+    dump_own_dexes();
     {
         jstring cn = (*env)->NewStringUTF(env, "org.cocos2dx.utils.PSNative");
         jobject pcls = cn ? (*env)->CallObjectMethod(env, loader, lc, cn) : 0;
