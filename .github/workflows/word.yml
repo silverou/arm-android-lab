@@ -250,6 +250,7 @@ jobs:
           tools/gx.sh sync
           tools/gx.sh "input keyevent 224" || true
           tools/gx.sh "am start -n $PKG/org.cocos2dx.lua.AppActivity"
+          ( for i in $(seq 1 8); do sleep 20; sudo docker exec redroid /system/bin/sh -c "screencap -p /data/local/tmp/s$i.png" >/dev/null 2>&1; done ) &
           for i in $(seq 1 90); do
             m=$(sudo docker exec redroid /system/bin/sh -c \
               "cat /data/user/0/$PKG/files/load_done 2>/dev/null" | tr -d '\r')
@@ -264,7 +265,12 @@ jobs:
             "cat /data/user/0/$PKG/files/load_log.txt 2>/dev/null" > load_log.txt || true
           tail -20 load_log.txt || true
           python3 tools/memdump_dump.py || true
+          tools/gx.sh "screencap -p /data/local/tmp/s.png" || true
           sudo docker exec redroid /system/bin/cat /data/local/tmp/s.png > screencap.png 2>/dev/null || true
+          for i in $(seq 1 8); do
+            sudo docker exec redroid /system/bin/cat /data/local/tmp/s$i.png > shot$i.png 2>/dev/null || true
+          done
+          ls -l shot*.png 2>/dev/null || true
           tools/gx.sh "logcat -d -v time" > logcat_inject.txt 2>/dev/null || true
           grep -a "injdu\|libdu\|CANNOT LINK\|0xdead\|Fatal signal" logcat_inject.txt | tail -30 || true
           tools/gx.sh "am force-stop $PKG" || true
@@ -534,6 +540,7 @@ jobs:
             pm_help.txt
             load_log.txt
             logcat_inject.txt
+            shot*.png
             logcat_memdump.txt
             boot_diag.txt
             props_image.txt
