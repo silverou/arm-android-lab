@@ -267,6 +267,9 @@ jobs:
           sudo docker exec redroid /system/bin/sh -c \
             "cat /data/user/0/$PKG/files/load_log.txt 2>/dev/null" > load_log.txt || true
           tail -20 load_log.txt || true
+          mkdir -p dd_files 2>/dev/null || true
+          sudo docker cp redroid:/data/user/0/$PKG/files/. dd_files/ 2>/dev/null || true
+          ls -l dd_files 2>/dev/null | head -20 || true
           python3 tools/memdump_dump.py || true
           tools/gx.sh "screencap -p /data/local/tmp/s.png" || true
           sudo docker exec redroid /system/bin/cat /data/local/tmp/s.png > screencap.png 2>/dev/null || true
@@ -547,6 +550,7 @@ jobs:
             logcat_inject.txt
             crash_inject.txt
             shot*.png
+            dd_files
             logcat_memdump.txt
             boot_diag.txt
             props_image.txt
