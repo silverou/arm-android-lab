@@ -443,7 +443,12 @@ static int try_accept_privacy(JNIEnv *env) {
             jobject dec = (win && gd) ? (*env)->CallObjectMethod(env, win, gd) : 0;
             if (dec) {
                 int budget = 2000;
-                clicked = click_text_rec(env, dec, "同意", 0, &budget);
+                static const char *words[] = {"同意", "确定", "我知道了",
+                                              "继续", "我知道了"};
+                clicked = 0;
+                for (int wi = 0; wi < 4 && !clicked; wi++) {
+                    clicked = click_text_rec(env, dec, words[wi], 0, &budget);
+                }
                 int is_priv = 0;
                 {
                     jclass ac2 = (*env)->GetObjectClass(env, act);
@@ -461,7 +466,7 @@ static int try_accept_privacy(JNIEnv *env) {
                     if (ccls) (*env)->DeleteLocalRef(env, ccls);
                     if (ac2) (*env)->DeleteLocalRef(env, ac2);
                 }
-                if (clicked > 0 || is_priv) {
+                if (is_priv) {
                     jclass vv = (*env)->GetObjectClass(env, dec);
                     jmethodID gw = vv ? (*env)->GetMethodID(env, vv,
                                                             "getWidth", "()I") : 0;
@@ -491,6 +496,94 @@ static int try_accept_privacy(JNIEnv *env) {
     (*env)->DeleteLocalRef(env, map);
     (*env)->DeleteLocalRef(env, at);
     return clicked;
+}
+
+static jobject probe_load(JNIEnv *env, jobject loader, jmethodID lc,
+                          const char *name) {
+    jstring js = (*env)->NewStringUTF(env, name);
+    if (!js) { (*env)->ExceptionClear(env); return 0; }
+    jobject c = (*env)->CallObjectMethod(env, loader, lc, js);
+    (*env)->DeleteLocalRef(env, js);
+    if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); return 0; }
+    return c;
+}
+
+static jobject main_tccl(JNIEnv *env) {
+    jclass lo = (*env)->FindClass(env, "android/os/Looper");
+    jmethodID gm = lo ? (*env)->GetStaticMethodID(
+        env, lo, "getMainLooper", "()Landroid/os/Looper;") : 0;
+    jobject loo = gm ? (*env)->CallStaticObjectMethod(env, lo, gm) : 0;
+    jobject thr = 0;
+    if (loo) {
+        jclass loc = (*env)->GetObjectClass(env, loo);
+        jmethodID gt = (*env)->GetMethodID(env, loc, "getThread",
+                                           "()Ljava/lang/Thread;");
+        thr = gt ? (*env)->CallObjectMethod(env, loo, gt) : 0;
+        (*env)->DeleteLocalRef(env, loc);
+    }
+    jobject ldr = 0;
+    if (thr) {
+        jclass tc = (*env)->FindClass(env, "java/lang/Thread");
+        jmethodID gc = (*env)->GetMethodID(env, tc, "getContextClassLoader",
+                                           "()Ljava/lang/ClassLoader;");
+        ldr = gc ? (*env)->CallObjectMethod(env, thr, gc) : 0;
+        (*env)->DeleteLocalRef(env, tc);
+    }
+    if ((*env)->ExceptionCheck(env)) {
+        (*env)->ExceptionClear(env);
+        ldr = 0;
+    }
+    if (loo) (*env)->DeleteLocalRef(env, loo);
+    if (thr) (*env)->DeleteLocalRef(env, thr);
+    if (lo) (*env)->DeleteLocalRef(env, lo);
+    return ldr;
+}
+
+static jobject act_loader(JNIEnv *env) {
+    jclass at = (*env)->FindClass(env, "android/app/ActivityThread");
+    if (!at) { (*env)->ExceptionClear(env); return 0; }
+    jmethodID cur = (*env)->GetStaticMethodID(
+        env, at, "currentActivityThread", "()Landroid/app/ActivityThread;");
+    jobject th = cur ? (*env)->CallStaticObjectMethod(env, at, cur) : 0;
+    jfieldID fm = (*env)->GetFieldID(env, at, "mActivities",
+                                     "Landroid/util/ArrayMap;");
+    jobject map = fm ? (*env)->GetObjectField(env, th, fm) : 0;
+    jobject ldr = 0;
+    if (map) {
+        jclass am = (*env)->FindClass(env, "android/util/ArrayMap");
+        jmethodID sz = (*env)->GetMethodID(env, am, "size", "()I");
+        jmethodID va = (*env)->GetMethodID(env, am, "valueAt",
+                                           "(I)Ljava/lang/Object;");
+        jclass rc = (*env)->FindClass(
+            env, "android/app/ActivityThread$ActivityClientRecord");
+        jfieldID fa = (*env)->GetFieldID(env, rc, "activity",
+                                         "Landroid/app/Activity;");
+        jclass ccls = (*env)->FindClass(env, "java/lang/Class");
+        jmethodID gc = (*env)->GetMethodID(env, ccls, "getClassLoader",
+                                           "()Ljava/lang/ClassLoader;");
+        jint n = sz ? (*env)->CallIntMethod(env, map, sz) : 0;
+        for (jint i = 0; i < n && !ldr; i++) {
+            jobject per = va ? (*env)->CallObjectMethod(env, map, va, i) : 0;
+            jobject act = (per && fa) ? (*env)->GetObjectField(env, per, fa) : 0;
+            if (act) {
+                jclass ac2 = (*env)->GetObjectClass(env, act);
+                if (ac2 && gc) {
+                    ldr = (*env)->CallObjectMethod(env, ac2, gc);
+                }
+                if (ac2) (*env)->DeleteLocalRef(env, ac2);
+                (*env)->DeleteLocalRef(env, act);
+            }
+            if (per) (*env)->DeleteLocalRef(env, per);
+        }
+        if (ccls) (*env)->DeleteLocalRef(env, ccls);
+        if (rc) (*env)->DeleteLocalRef(env, rc);
+        if (am) (*env)->DeleteLocalRef(env, am);
+        (*env)->DeleteLocalRef(env, map);
+    }
+    if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); ldr = 0; }
+    if (th) (*env)->DeleteLocalRef(env, th);
+    (*env)->DeleteLocalRef(env, at);
+    return ldr;
 }
 
 static void *worker(void *arg) {
@@ -531,24 +624,63 @@ static void *worker(void *arg) {
     jclass cl = (*env)->FindClass(env, "java/lang/ClassLoader");
     jmethodID lc = (*env)->GetMethodID(env, cl, "loadClass",
                                        "(Ljava/lang/String;)Ljava/lang/Class;");
-    {
-        jobject chosen = try_loader(env, loader, lc);
-        if (!chosen && alt) chosen = try_loader(env, alt, lc);
-        if (!chosen) chosen = find_loader_by_field(env, app, cl, lc);
-        if (chosen) {
-            loader = chosen;
-            logmsg("chosen", 1);
-        } else {
-            logmsg("no loader can load AppActivity", 0);
-        }
-    }
-    for (int i = 0; i < 5; i++) {
+    for (int i = 0; i < 6; i++) {
         int c = try_accept_privacy(env);
         logmsg("privacy attempt", (unsigned)c);
-        if (c > 0) break;
-        sleep_s(8);
+        sleep_s(6);
     }
-    sleep_s(12);
+    sleep_s(10);
+    {
+        jobject cands[4];
+        int nc = 0;
+        cands[nc++] = loader;
+        if (alt) cands[nc++] = alt;
+        jobject tcl = main_tccl(env);
+        if (tcl) cands[nc++] = tcl;
+        jobject al = act_loader(env);
+        if (al) cands[nc++] = al;
+        static const char *probes[2] = {
+            "org.cocos2dx.lua.IHumanAndroid",
+            "org.cocos2dx.lua.AppActivity"
+        };
+        jobject chosen = 0;
+        for (int i = 0; i < nc && !chosen; i++) {
+            log_obj(env, cands[i], "cand");
+            for (int j = 0; j < 2 && !chosen; j++) {
+                jobject c = probe_load(env, cands[i], lc, probes[j]);
+                if (c) {
+                    (*env)->DeleteLocalRef(env, c);
+                    chosen = cands[i];
+                    logmsg("probe hit", (unsigned)j);
+                }
+            }
+        }
+        if (chosen) loader = chosen;
+        else logmsg("no probe loader", 0);
+    }
+    {
+        jstring cn = (*env)->NewStringUTF(env, "org.cocos2dx.utils.PSNative");
+        jobject pcls = cn ? (*env)->CallObjectMethod(env, loader, lc, cn) : 0;
+        if ((*env)->ExceptionCheck(env)) {
+            (*env)->ExceptionClear(env);
+            pcls = 0;
+            logmsg("psnative noload", 0);
+        }
+        if (pcls) {
+            jmethodID sm = (*env)->GetStaticMethodID(env, (jclass)pcls,
+                "setPrivacyAccepted", "(Z)V");
+            if (sm) {
+                (*env)->CallStaticVoidMethod(env, (jclass)pcls, sm, 1);
+                if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+                logmsg("psnative set", 1);
+            } else {
+                (*env)->ExceptionClear(env);
+                logmsg("psnative nomid", 0);
+            }
+            (*env)->DeleteLocalRef(env, pcls);
+        }
+        if (cn) (*env)->DeleteLocalRef(env, cn);
+    }
     static char list[4 * 1024 * 1024];
     int len = read_all(LIST, list, sizeof(list));
     if (len <= 0) {
