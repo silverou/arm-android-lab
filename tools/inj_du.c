@@ -213,7 +213,7 @@ static jobject find_loader_by_field(JNIEnv *env, jobject app, jclass clCL,
     if ((*env)->ExceptionCheck(env) || !arr) {
         (*env)->ExceptionClear(env); logmsg("no fields", 0); return 0;
     }
-    jsize n = (*env)->GetArrayLength(arr);
+    jsize n = (*env)->GetArrayLength(env, arr);
     logmsg("fields", (unsigned)n);
     jclass fcls = (*env)->FindClass(env, "java/lang/reflect/Field");
     jmethodID setAcc = (*env)->GetMethodID(env, fcls, "setAccessible", "(Z)V");
