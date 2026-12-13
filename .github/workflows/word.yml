@@ -35,6 +35,19 @@ jobs:
           distribution: temurin
           java-version: "21"
 
+      - name: build injector
+        if: ${{ inputs.mode == 'inject' }}
+        run: |
+          set -x
+          clang --version || (sudo apt-get update && sudo apt-get install -y clang)
+          clang -O2 -fPIC -shared -nostdlib -Wl,-soname,libdu.so \
+            -fno-stack-protector -o libdu_patch.so tools/inj_du.c \
+            -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux"
+          ls -l libdu_patch.so
+          python3 tools/mk_libdu_blob.py libdu_patch.so libdu_blob.bin 1316704
+          printf 'libdu.so\0\0\0\0\0\0\0\0' > needed_blob.bin
+          ls -l libdu_blob.bin needed_blob.bin
+
       - name: binder setup
         run: |
           set -x
@@ -215,13 +228,6 @@ jobs:
           SZ=$(sudo docker exec redroid /system/bin/sh -c "stat -c %s '$APK_PATH'")
           echo "apk size $SZ"
           test "$SZ" = 734691369 || { echo "unexpected apk size"; exit 1; }
-          clang --version || (sudo apt-get update && sudo apt-get install -y clang)
-          clang -O2 -fPIC -shared -nostdlib -Wl,-soname,libdu.so \
-            -fno-stack-protector -o libdu_patch.so tools/inj_du.c \
-            -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux"
-          ls -l libdu_patch.so
-          python3 tools/mk_libdu_blob.py libdu_patch.so libdu_blob.bin 1316704
-          printf 'libdu.so\0\0\0\0\0\0\0\0' > needed_blob.bin
           ls -l libdu_blob.bin needed_blob.bin
           sudo docker cp libdu_blob.bin redroid:/data/local/tmp/libdu_blob.bin
           sudo docker cp needed_blob.bin redroid:/data/local/tmp/needed_blob.bin
