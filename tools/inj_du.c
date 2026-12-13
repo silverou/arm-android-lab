@@ -667,8 +667,9 @@ extern long pread(int fd, void *buf, unsigned long count, long offset);
 
 static int dump_own_dexes(void) {
     static const char DIR[] = "/data/user/0/com.hongen.app.word/files/";
+    logmsg("ddump start", 0);
     int mfd = open("/proc/self/maps", O_RDONLY, 0);
-    if (mfd < 0) return -1;
+    if (mfd < 0) { logmsg("ddump nomaps", 0); return -1; }
     static char maps[2 * 1024 * 1024];
     int n = 0;
     for (;;) {
@@ -680,7 +681,7 @@ static int dump_own_dexes(void) {
     close(mfd);
     maps[n] = 0;
     int memfd = open("/proc/self/mem", O_RDONLY, 0);
-    if (memfd < 0) return -2;
+    if (memfd < 0) { logmsg("ddump nomem", 0); return -2; }
     unsigned total = 0;
     int files = 0;
     char *line = maps;
