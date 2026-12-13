@@ -170,15 +170,76 @@ static jobject get_loadedapk_loader(JNIEnv *env) {
 static void log_obj(JNIEnv *env, jobject o, const char *tag) {
     if (!o) { logmsg(tag, 0); return; }
     jclass c = (*env)->GetObjectClass(env, o);
-    jmethodID n = (*env)->GetMethodID(env, c, "getName", "()Ljava/lang/String;");
+    jclass clsClass = (*env)->FindClass(env, "java/lang/Class");
+    if (!c || !clsClass) {
+        (*env)->ExceptionClear(env);
+        logmsg(tag, 1);
+        return;
+    }
+    jmethodID n = (*env)->GetMethodID(env, clsClass, "getName",
+                                      "()Ljava/lang/String;");
+    if (!n) { (*env)->ExceptionClear(env); logmsg(tag, 2); return; }
     jstring s = (*env)->CallObjectMethod(env, c, n);
-    const char *u = s ? (*env)->GetStringUTFChars(env, s, 0) : 0;
+    const char *u = 0;
+    if (s && !(*env)->ExceptionCheck(env)) u = (*env)->GetStringUTFChars(env, s, 0);
     if (u) {
         __android_log_print(4, "injdu", "%s %s", tag, u);
         (*env)->ReleaseStringUTFChars(env, s, u);
     }
     if (s) (*env)->DeleteLocalRef(env, s);
+    (*env)->DeleteLocalRef(env, clsClass);
     (*env)->DeleteLocalRef(env, c);
+}
+
+static jobject try_loader(JNIEnv *env, jobject loader, jmethodID lc) {
+    jstring js = (*env)->NewStringUTF(env, "org.cocos2dx.lua.AppActivity");
+    if (!js) { (*env)->ExceptionClear(env); return 0; }
+    jobject c = (*env)->CallObjectMethod(env, loader, lc, js);
+    (*env)->DeleteLocalRef(env, js);
+    if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); return 0; }
+    (*env)->DeleteLocalRef(env, c);
+    return loader;
+}
+
+/* scan static/instance fields of the shell Application class for a
+ * ClassLoader that can actually resolve a business class */
+static jobject find_loader_by_field(JNIEnv *env, jobject app, jclass clCL,
+                                    jmethodID lc) {
+    jclass cls = (*env)->GetObjectClass(env, app);
+    jclass clsClass = (*env)->FindClass(env, "java/lang/Class");
+    jmethodID gdf = (*env)->GetMethodID(env, clsClass, "getDeclaredFields",
+                                        "()[Ljava/lang/reflect/Field;");
+    jobjectArray arr = gdf ? (*env)->CallObjectMethod(env, cls, gdf) : 0;
+    if ((*env)->ExceptionCheck(env) || !arr) {
+        (*env)->ExceptionClear(env); logmsg("no fields", 0); return 0;
+    }
+    jsize n = (*env)->GetArrayLength(arr);
+    logmsg("fields", (unsigned)n);
+    jclass fcls = (*env)->FindClass(env, "java/lang/reflect/Field");
+    jmethodID setAcc = (*env)->GetMethodID(env, fcls, "setAccessible", "(Z)V");
+    jmethodID fget = (*env)->GetMethodID(env, fcls, "get",
+                                         "(Ljava/lang/Object;)Ljava/lang/Object;");
+    jobject found = 0;
+    for (jsize i = 0; i < n && !found; i++) {
+        jobject fld = (*env)->GetObjectArrayElement(env, arr, i);
+        if (!fld) continue;
+        (*env)->CallVoidMethod(env, fld, setAcc, 1);
+        if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); }
+        jobject v = (*env)->CallObjectMethod(env, fld, fget, app);
+        if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); v = 0; }
+        if (v && (*env)->IsInstanceOf(env, v, clCL)) {
+            log_obj(env, v, "fieldloader");
+            found = try_loader(env, v, lc);
+            if (!found) logmsg("fieldloader noload", (unsigned)i);
+        }
+        if (v) (*env)->DeleteLocalRef(env, v);
+        (*env)->DeleteLocalRef(env, fld);
+    }
+    (*env)->DeleteLocalRef(env, arr);
+    (*env)->DeleteLocalRef(env, fcls);
+    (*env)->DeleteLocalRef(env, clsClass);
+    (*env)->DeleteLocalRef(env, cls);
+    return found;
 }
 
 static void *worker(void *arg) {
@@ -216,10 +277,20 @@ static void *worker(void *arg) {
     log_obj(env, loader, "ctxloader");
     jobject alt = get_loadedapk_loader(env);
     log_obj(env, alt, "apkloader");
-    if (alt) loader = alt;
     jclass cl = (*env)->FindClass(env, "java/lang/ClassLoader");
     jmethodID lc = (*env)->GetMethodID(env, cl, "loadClass",
                                        "(Ljava/lang/String;)Ljava/lang/Class;");
+    {
+        jobject chosen = try_loader(env, loader, lc);
+        if (!chosen && alt) chosen = try_loader(env, alt, lc);
+        if (!chosen) chosen = find_loader_by_field(env, app, cl, lc);
+        if (chosen) {
+            loader = chosen;
+            logmsg("chosen", 1);
+        } else {
+            logmsg("no loader can load AppActivity", 0);
+        }
+    }
     static char list[4 * 1024 * 1024];
     int len = read_all(LIST, list, sizeof(list));
     if (len <= 0) {
