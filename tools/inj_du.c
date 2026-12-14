@@ -64,6 +64,191 @@ static getvms_fn find_getvms(void) {
     return 0;
 }
 
+
+extern int mprotect(void *addr, unsigned long len, int prot);
+
+#define DC_SYM "_ZN3art11ClassLinker11DefineClassEPNS_6ThreadEPKcmNS_6HandleINS_6mirror11ClassLoaderEEERKNS_7DexFileERKNS_3dex8ClassDefE"
+
+static unsigned long libart_base(void) {
+    int fd = open("/proc/self/maps", O_RDONLY, 0);
+    if (fd < 0) return 0;
+    static char b[1 << 20];
+    int n = 0;
+    for (;;) {
+        long r = read(fd, b + n, (unsigned long)(sizeof(b) - n - 1));
+        if (r <= 0) break;
+        n += (int)r;
+        if (n >= (int)sizeof(b) - 1) break;
+    }
+    close(fd);
+    b[n] = 0;
+    char *line = b;
+    unsigned long base = 0;
+    while (*line) {
+        char *nl = line;
+        while (*nl && *nl != 10) nl++;
+        int last = (*nl == 0);
+        *nl = 0;
+        if (str_has(line, "/libart.so")) {
+            char *sp = line;
+            unsigned long a = parse_hex(&sp);
+            if (*sp == '-') sp++;
+            (void)parse_hex(&sp);
+            while (*sp == ' ') sp++;
+            char perm = sp[0];
+            while (*sp && *sp != ' ') sp++;
+            while (*sp == ' ') sp++;
+            unsigned long off = parse_hex(&sp);
+            (void)perm;
+            if (a > off) { base = a - off; break; }
+        }
+        if (last) break;
+        line = nl + 1;
+    }
+    return base;
+}
+
+struct elf64_shdr { unsigned int name, type; unsigned long flags, addr, off, size;
+    unsigned int link, info; unsigned long addralign, entsize; };
+struct elf64_sym { unsigned int name; unsigned char info, other; unsigned short shndx;
+    unsigned long value, size; };
+
+static unsigned long find_dynsym(unsigned long base, const char *want) {
+    unsigned char *e = (unsigned char *)base;
+    if (e[0] != 0x7f || e[1] != 'E' || e[2] != 'L' || e[3] != 'F') return 0;
+    unsigned long phoff = *(unsigned long *)(e + 0x20);
+    unsigned short phentsize = *(unsigned short *)(e + 0x36);
+    unsigned short phnum = *(unsigned short *)(e + 0x38);
+    unsigned char *dyn = 0;
+    for (int i = 0; i < phnum; i++) {
+        unsigned char *ph = e + phoff + i * phentsize;
+        unsigned int type = *(unsigned int *)ph;
+        if (type == 2) {
+            unsigned long off = *(unsigned long *)(ph + 8);
+            unsigned long va = *(unsigned long *)(ph + 16);
+            dyn = e + off;
+            (void)va;
+            break;
+        }
+    }
+    if (!dyn) return 0;
+    unsigned long strtab = 0, symtab = 0, hash = 0, strsz = 0;
+    for (unsigned char *p = dyn; ; p += 16) {
+        unsigned long tag = *(unsigned long *)p;
+        unsigned long val = *(unsigned long *)(p + 8);
+        if (tag == 0) break;
+        if (tag == 5) strtab = val;
+        else if (tag == 6) symtab = val;
+        else if (tag == 4) hash = val;
+        else if (tag == 10) strsz = val;
+    }
+    if (!strtab || !symtab || !strsz) return 0;
+    char *strs = (char *)(base + strtab);
+    struct elf64_sym *syms = (struct elf64_sym *)(base + symtab);
+    unsigned long count = 0;
+    if (hash) {
+        unsigned int *h = (unsigned int *)(base + hash);
+        count = h[1];
+    } else {
+        count = 20000;
+    }
+    int bad = 0;
+    for (unsigned long i = 0; i < count && bad < 16; i++) {
+        struct elf64_sym *sy = &syms[i];
+        if (sy->name == 0 || sy->name >= strsz) { bad++; continue; }
+        bad = 0;
+        if (str_eq_trim(strs + sy->name, want)) return sy->value;
+    }
+    return 0;
+}
+
+typedef void *(*dc_fn)(void *, const char *, int, void *, void *, void *);
+static dc_fn g_dc_orig;
+static void *g_dc_target;
+static unsigned char g_dc_save[16];
+static int g_dc_on;
+static unsigned long g_dc_seen[256];
+static int g_dc_nseen, g_dc_files;
+static unsigned long g_dc_hash[1024];
+
+static void *dc_hook(void *, const char *, int, void *, void *, void *);
+
+static void dc_set(int on) {
+    if (!g_dc_target) return;
+    unsigned char sc[16];
+    if (on) {
+        unsigned int i1 = 0x58000050u; /* ldr x16, #8 */
+        unsigned int i2 = 0xD61F0200u; /* br x16 */
+        unsigned long a = (unsigned long)dc_hook;
+        __builtin_memcpy(sc, &i1, 4); __builtin_memcpy(sc + 4, &i2, 4);
+        __builtin_memcpy(sc + 8, &a, 8);
+        __builtin_memcpy(g_dc_target, sc, 16);
+    } else {
+        __builtin_memcpy(g_dc_target, g_dc_save, 16);
+    }
+    __builtin___clear_cache((char *)g_dc_target, (char *)g_dc_target + 16);
+    g_dc_on = on;
+}
+
+static void dc_capture(void *dexfile, const char *desc) {
+    if (!dexfile || g_dc_nseen >= 250) return;
+    unsigned long p = (unsigned long)dexfile & 0x00ffffffffffffffUL;
+    for (int i = 0; i < g_dc_nseen; i++) if (g_dc_seen[i] == p) return;
+    g_dc_seen[g_dc_nseen++] = p;
+    unsigned long q0 = *(unsigned long *)p;
+    unsigned long q1 = *(unsigned long *)(p + 8);
+    unsigned long beg = q0 & 0x00ffffffffffffffUL;
+    if (q0 == 0 || beg < 0x1000 || q1 < 112 || q1 > 64UL * 1024 * 1024) {
+        __android_log_print(4, "injdu", "DC q0=%lx q1=%lx", q0, q1);
+        return;
+    }
+    char *d = (char *)beg;
+    if (d[0] != 'd' || d[1] != 'e' || d[2] != 'x' || d[3] != 10) {
+        __android_log_print(4, "injdu", "DC nomagic beg=%lx q1=%lx", beg, q1);
+        return;
+    }
+    char fn[96]; char *q = fn;
+    const char *dir = "/data/user/0/com.hongen.app.word/files/";
+    while (*dir) *q++ = *dir++;
+    *q++ = 'd'; *q++ = 'f'; *q++ = '_';
+    unsigned t = (unsigned)g_dc_files; char tb[8]; int tn = 0;
+    if (!t) tb[tn++] = '0';
+    while (t) { tb[tn++] = (char)('0' + t % 10); t /= 10; }
+    while (tn) *q++ = tb[--tn];
+    *q++ = '.'; *q++ = 'd'; *q++ = 'e'; *q++ = 'x'; *q = 0;
+    int fd = open(fn, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd >= 0) { write(fd, d, q1); close(fd); g_dc_files++; }
+    __android_log_print(4, "injdu", "DC save %s size=%lx desc=%s", fn, q1, desc ? desc : "?");
+}
+
+static void *dc_hook(void *self, const char *desc, int a3, void *a4,
+                     void *dexfile, void *classdef) {
+    dc_set(0);
+    dc_capture(dexfile, desc);
+    void *r = g_dc_orig(self, desc, a3, a4, dexfile, classdef);
+    dc_set(1);
+    return r;
+}
+
+static void install_dc_hook(void) {
+    unsigned long base = libart_base();
+    logmsg("libart base?", base ? 1 : 0);
+    if (!base) return;
+    unsigned long off = find_dynsym(base, DC_SYM);
+    logmsg("dc sym off", (unsigned)off);
+    if (!off) return;
+    g_dc_target = (void *)(base + off);
+    g_dc_orig = (dc_fn)g_dc_target;
+    __builtin_memcpy(g_dc_save, g_dc_target, 16);
+    unsigned long page = (unsigned long)g_dc_target & ~0xfffUL;
+    if (mprotect((void *)page, 0x2000, 7) != 0) {
+        logmsg("dc mprotect fail", 0);
+        return;
+    }
+    dc_set(1);
+    logmsg("dc hook on", g_dc_on);
+}
+
 static void probe_libart(void) {
     void *h = dlopen("/apex/com.android.art/lib64/libart.so", RTLD_NOW);
     logmsg("libart handle", h ? 1u : 0u);
@@ -1005,6 +1190,7 @@ __attribute__((constructor)) static void ctor(void) {
     jint r = f(&vm, 1, &n);
     logmsg("getvms rc", (unsigned)r);
     probe_libart();
+    install_dc_hook();
     if (r == 0 && vm) {
         g_vm = vm;
         start_worker();
