@@ -626,16 +626,24 @@ static int run_force(JNIEnv *env, jobject parent, jmethodID lc, int nclasses) {
         if (!m) {
             (*env)->ExceptionClear(env);
             fail++;
+            if (fail <= 10) {
+                __android_log_print(4, "injdu", "FORCE_NOMID %s", nm);
+            }
             continue;
         }
         (*env)->CallStaticVoidMethod(env, (jclass)fc, m);
         if ((*env)->ExceptionCheck(env)) {
+            if (fail < 5) {
+                __android_log_print(4, "injdu", "FORCE_ERR %s", nm);
+                (*env)->ExceptionDescribe(env);
+            }
             (*env)->ExceptionClear(env);
             fail++;
         } else {
             ok++;
+            if (ok <= 5) __android_log_print(4, "injdu", "FORCE_OK %s", nm);
         }
-        if ((ok + fail) % 2000 == 0) logmsg("force progress", (unsigned)(ok + fail));
+        if ((ok + fail) % 10 == 0) logmsg("force progress", (unsigned)(ok + fail));
     }
     logmsg("force ok", (unsigned)ok);
     logmsg("force fail", (unsigned)fail);
