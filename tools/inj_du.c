@@ -604,6 +604,65 @@ static jobject act_loader(JNIEnv *env) {
     return ldr;
 }
 
+static void dexfile_probe(JNIEnv *env, jobject loader) {
+    jmethodID lc = (*env)->GetMethodID(env,
+        (*env)->FindClass(env, "java/lang/ClassLoader"), "loadClass",
+        "(Ljava/lang/String;)Ljava/lang/Class;");
+    jclass bdcl = (*env)->FindClass(env, "dalvik/system/BaseDexClassLoader");
+    jfieldID fpl = bdcl ? (*env)->GetFieldID(env, bdcl, "pathList",
+                                             "Ldalvik/system/DexPathList;") : 0;
+    jobject pl = fpl ? (*env)->GetObjectField(env, loader, fpl) : 0;
+    if (!pl) { (*env)->ExceptionClear(env); logmsg("dexprobe nopath", 0); return; }
+    jclass plc = (*env)->FindClass(env, "dalvik/system/DexPathList");
+    jfieldID fel = (*env)->GetFieldID(env, plc, "dexElements",
+                                      "[Ldalvik/system/DexPathList$Element;");
+    jobjectArray els = fel ? (*env)->GetObjectField(env, pl, fel) : 0;
+    if (!els) { (*env)->ExceptionClear(env); logmsg("dexprobe noels", 0); return; }
+    jsize n = (*env)->GetArrayLength(env, els);
+    logmsg("dexprobe els", (unsigned)n);
+    jclass ec = (*env)->FindClass(env, "dalvik/system/DexPathList$Element");
+    jfieldID fdf = (*env)->GetFieldID(env, ec, "dexFile", "Ldalvik/system/DexFile;");
+    jclass dfc = (*env)->FindClass(env, "dalvik/system/DexFile");
+    jfieldID fck = (*env)->GetFieldID(env, dfc, "mCookie", "Ljava/lang/Object;");
+    jmethodID gcn = (*env)->GetStaticMethodID(
+        env, dfc, "getClassNameList",
+        "(Ljava/lang/Object;)[Ljava/lang/String;");
+    for (jsize i = 0; i < n && i < 16; i++) {
+        jobject el = (*env)->GetObjectArrayElement(env, els, i);
+        jobject df = (el && fdf) ? (*env)->GetObjectField(env, el, fdf) : 0;
+        jobject ck = (df && fck) ? (*env)->GetObjectField(env, df, fck) : 0;
+        if (df) {
+            jobject cn = gcn ? (*env)->CallStaticObjectMethod(env, dfc, gcn, ck) : 0;
+            if (cn && !(*env)->ExceptionCheck(env)) {
+                jsize m = (*env)->GetArrayLength(env, cn);
+                logmsg("dexfile classes", (unsigned)m);
+                if (m > 0) {
+                    for (jsize k = 0; k < 3; k++) {
+                        jstring s = (jstring)(*env)->GetObjectArrayElement(env, cn, k);
+                        const char *u = s ? (*env)->GetStringUTFChars(env, s, 0) : 0;
+                        __android_log_print(4, "injdu", "DFC %s", u ? u : "?");
+                        if (u) (*env)->ReleaseStringUTFChars(env, s, u);
+                        if (s) (*env)->DeleteLocalRef(env, s);
+                    }
+                }
+                (*env)->DeleteLocalRef(env, cn);
+            } else {
+                (*env)->ExceptionClear(env);
+                logmsg("dexfile nolist", (unsigned)i);
+            }
+        }
+        if (ck) (*env)->DeleteLocalRef(env, ck);
+        if (df) (*env)->DeleteLocalRef(env, df);
+        if (el) (*env)->DeleteLocalRef(env, el);
+    }
+    (*env)->DeleteLocalRef(env, dfc);
+    (*env)->DeleteLocalRef(env, ec);
+    (*env)->DeleteLocalRef(env, els);
+    (*env)->DeleteLocalRef(env, plc);
+    (*env)->DeleteLocalRef(env, pl);
+    (*env)->DeleteLocalRef(env, bdcl);
+}
+
 static int run_force(JNIEnv *env, jobject parent, jmethodID lc, int nclasses) {
     jclass dcl = (*env)->FindClass(env, "dalvik/system/DexClassLoader");
     jmethodID ctor = dcl ? (*env)->GetMethodID(
@@ -864,6 +923,7 @@ static void *worker(void *arg) {
         if (chosen) loader = chosen;
         else logmsg("no probe loader", 0);
     }
+    dexfile_probe(env, loader);
     run_force(env, loader, lc, 58);
     sleep_s(3);
     {
