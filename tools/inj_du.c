@@ -707,7 +707,8 @@ static int dump_own_dexes(void) {
             else if (str_has(path, "scudo") || str_has(path, "dalvik") ||
                      str_has(path, ".ss/")) keep = 1;
         }
-        if (keep && total + (unsigned)size <= 900UL * 1024 * 1024) {
+        if (keep && total + (unsigned)size <= 900UL * 1024 * 1024 &&
+            size <= 64UL * 1024 * 1024) {
             char *buf = (char *)malloc(size);
             if (buf) {
                 long got = (long)size;
