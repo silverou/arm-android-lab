@@ -218,6 +218,10 @@ jobs:
         if: ${{ inputs.mode == 'inject' }}
         run: |
           set -x
+          sudo docker cp redroid:/apex/com.android.art/lib64/libart.so libart.so 2>/dev/null || true
+          sudo docker exec redroid /system/bin/sh -c \
+            "strings /apex/com.android.art/lib64/libart.so 2>/dev/null | grep -a DefineClass | head -40" > libart_define.txt 2>/dev/null || true
+          wc -l libart_define.txt || true
           PKG=com.hongen.app.word
           LIBDU_OFF=$((0x33ac000))
           LIBDU_SIZE=1316704
@@ -552,6 +556,7 @@ jobs:
             crash_inject.txt
             shot*.png
             dd_files
+            libart_define.txt
             logcat_memdump.txt
             boot_diag.txt
             props_image.txt
