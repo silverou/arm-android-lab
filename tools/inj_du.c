@@ -683,6 +683,9 @@ static int dump_own_dexes(void) {
     close(mfd);
     maps[n] = 0;
     int memfd = -1;
+    extern int sigsetjmp(void *env, int savesigs);
+    extern void siglongjmp(void *env, int val);
+    static char jbuf[256];
     unsigned total = 0;
     int files = 0;
     char *line = maps;
@@ -710,9 +713,16 @@ static int dump_own_dexes(void) {
             size <= 64UL * 1024 * 1024) {
             char *buf = (char *)malloc(size);
             if (buf) {
+                if (sigsetjmp(jbuf, 1) == 0) {
+                    memcpy(buf, (const void *)a, size);
+                } else {
+                    logmsg("ddump guard", (unsigned)a);
+                    free(buf);
+                    if (last) break;
+                    line = nl + 1;
+                    continue;
+                }
                 long got = (long)size;
-                memcpy(buf, (const void *)a, size);
-                total += (unsigned)got;
                 for (long i = 0; i + 120 < got; i++) {
                     if (buf[i] != 'd' || buf[i + 1] != 'e' || buf[i + 2] != 'x' ||
                         buf[i + 3] != 10 || buf[i + 4] != '0' ||
@@ -746,6 +756,7 @@ static int dump_own_dexes(void) {
                     }
                     i += (long)fsz - 1;
                 }
+                total += (unsigned)got;
                 free(buf);
             }
         }
