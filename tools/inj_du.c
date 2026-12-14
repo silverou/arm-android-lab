@@ -664,10 +664,13 @@ static unsigned long parse_hex(char **p) {
 extern void *malloc(unsigned long);
 extern void free(void *);
 extern long pread(int fd, void *buf, unsigned long count, long offset);
+extern void *memcpy(void *dst, const void *src, unsigned long n);
+extern int prctl(int op, ...);
 
 static int dump_own_dexes(void) {
     static const char DIR[] = "/data/user/0/com.hongen.app.word/files/";
     logmsg("ddump start", 0);
+    { int dr = prctl(4, 1, 0, 0, 0); logmsg("ddump dumpable", (unsigned)dr); }
     int mfd = open("/proc/self/maps", O_RDONLY, 0);
     if (mfd < 0) { logmsg("ddump nomaps", 0); return -1; }
     static char maps[2 * 1024 * 1024];
@@ -680,8 +683,7 @@ static int dump_own_dexes(void) {
     }
     close(mfd);
     maps[n] = 0;
-    int memfd = open("/proc/self/mem", O_RDONLY, 0);
-    if (memfd < 0) { logmsg("ddump nomem", 0); return -2; }
+    int memfd = -1;
     unsigned total = 0;
     int files = 0;
     char *line = maps;
@@ -709,14 +711,8 @@ static int dump_own_dexes(void) {
         if (keep && total + (unsigned)size <= 900UL * 1024 * 1024) {
             char *buf = (char *)malloc(size);
             if (buf) {
-                long got = 0;
-                while ((unsigned long)got < size) {
-                    long r = pread(memfd, buf + got,
-                                   (unsigned long)(size - (unsigned long)got),
-                                   (long)(a + (unsigned long)got));
-                    if (r <= 0) break;
-                    got += r;
-                }
+                long got = (long)size;
+                memcpy(buf, (const void *)a, size);
                 total += (unsigned)got;
                 for (long i = 0; i + 120 < got; i++) {
                     if (buf[i] != 'd' || buf[i + 1] != 'e' || buf[i + 2] != 'x' ||
