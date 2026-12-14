@@ -702,10 +702,9 @@ static int dump_own_dexes(void) {
         char *path = sp;
         int keep = 0;
         unsigned long size = b > a ? b - a : 0;
-        if (perm0 == 'r' && size >= 4096 && size <= 256UL * 1024 * 1024) {
-            if (*path == 0) keep = 1;
-            else if (str_has(path, "scudo") || str_has(path, "dalvik") ||
-                     str_has(path, ".ss/")) keep = 1;
+        if (perm0 == 'r' && size >= 4096 && size <= 64UL * 1024 * 1024) {
+            if (str_has(path, "scudo") || str_has(path, "dalvik") ||
+                str_has(path, ".ss/")) keep = 1;
         }
         if (keep && total + (unsigned)size <= 900UL * 1024 * 1024 &&
             size <= 64UL * 1024 * 1024) {
