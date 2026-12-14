@@ -174,6 +174,16 @@ static unsigned long g_dc_seen[256];
 static int g_dc_nseen, g_dc_files;
 static unsigned long g_dc_hash[1024];
 
+static void flush_icache(void *addr, unsigned long len) {
+    char *p = (char *)addr;
+    for (unsigned long i = 0; i < len; i += 64)
+        __asm__ __volatile__("dc cvau, %0" :: "r"(p + i) : "memory");
+    __asm__ __volatile__("dsb ish" ::: "memory");
+    for (unsigned long i = 0; i < len; i += 64)
+        __asm__ __volatile__("ic ivau, %0" :: "r"(p + i) : "memory");
+    __asm__ __volatile__("dsb ish; isb" ::: "memory");
+}
+
 static void *dc_hook(void *, const char *, int, void *, void *, void *);
 
 static void dc_set(int on) {
@@ -189,7 +199,7 @@ static void dc_set(int on) {
     } else {
         __builtin_memcpy(g_dc_target, g_dc_save, 16);
     }
-    __builtin___clear_cache((char *)g_dc_target, (char *)g_dc_target + 16);
+    flush_icache(g_dc_target, 16);
     g_dc_on = on;
 }
 
