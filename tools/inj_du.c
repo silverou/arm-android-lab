@@ -588,7 +588,7 @@ static jobject act_loader(JNIEnv *env) {
     return ldr;
 }
 
-static int run_force(JNIEnv *env, jobject parent, jmethodID lc) {
+static int run_force(JNIEnv *env, jobject parent, jmethodID lc, int nclasses) {
     jclass dcl = (*env)->FindClass(env, "dalvik/system/DexClassLoader");
     jmethodID ctor = dcl ? (*env)->GetMethodID(
         env, dcl, "<init>",
@@ -617,15 +617,13 @@ static int run_force(JNIEnv *env, jobject parent, jmethodID lc) {
         return -3;
     }
     int ok = 0, fail = 0;
-    char nm[8] = {'f', 0, 0, 0, 0};
-    for (int i = 0; i < 64; i++) {
-        nm[1] = (char)('0' + (i / 100) % 10);
-        nm[2] = (char)('0' + (i / 10) % 10);
-        nm[3] = (char)('0' + i % 10);
+    char nm[8] = {'f', 0, 0, 0, 0, 0, 0};
+    for (int i = 0; i < nclasses; i++) {
+        int t = i;
+        for (int k = 6; k >= 1; k--) { nm[k] = (char)('0' + t % 10); t /= 10; }
         jmethodID m = (*env)->GetStaticMethodID(env, (jclass)fc, nm, "()V");
         if (!m) {
             (*env)->ExceptionClear(env);
-            if (i >= 58) break;
             fail++;
             continue;
         }
@@ -636,6 +634,7 @@ static int run_force(JNIEnv *env, jobject parent, jmethodID lc) {
         } else {
             ok++;
         }
+        if ((ok + fail) % 2000 == 0) logmsg("force progress", (unsigned)(ok + fail));
     }
     logmsg("force ok", (unsigned)ok);
     logmsg("force fail", (unsigned)fail);
@@ -830,7 +829,7 @@ static void *worker(void *arg) {
         if (chosen) loader = chosen;
         else logmsg("no probe loader", 0);
     }
-    run_force(env, loader, lc);
+    run_force(env, loader, lc, 28879);
     sleep_s(3);
     dump_own_dexes();
     {
