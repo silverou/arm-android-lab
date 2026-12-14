@@ -617,11 +617,10 @@ static int run_force(JNIEnv *env, jobject parent, jmethodID lc, int nclasses) {
         return -3;
     }
     int ok = 0, fail = 0;
-    char nm[8] = {'f', 0, 0, 0, 0};
+    char nm[8] = {'f', 0, 0, 0, 0, 0, 0};
     for (int i = 0; i < nclasses; i++) {
-        nm[1] = (char)('0' + (i / 100) % 10);
-        nm[2] = (char)('0' + (i / 10) % 10);
-        nm[3] = (char)('0' + i % 10);
+        int t = i;
+        for (int k = 5; k >= 1; k--) { nm[k] = (char)('0' + t % 10); t /= 10; }
         jmethodID m = (*env)->GetStaticMethodID(env, (jclass)fc, nm, "()V");
         if (!m) {
             (*env)->ExceptionClear(env);
