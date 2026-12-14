@@ -13,7 +13,7 @@ import sys
 
 PKG = "com.hongen.app.word"
 OUT = "memdump_out"
-LIMIT = 600 * 1024 * 1024
+LIMIT = 1400 * 1024 * 1024
 MAX_REGION = 192 * 1024 * 1024
 
 
