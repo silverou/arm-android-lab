@@ -41,6 +41,9 @@ static int g_started;
 
 static void logmsg(const char *msg, unsigned v);
 static void *worker(void *arg);
+static int str_has(const char *hay, const char *needle);
+static int str_eq_trim(const char *a, const char *b);
+static unsigned long parse_hex(char **p);
 
 typedef jint (*getvms_fn)(JavaVM **, jsize, jsize *);
 
