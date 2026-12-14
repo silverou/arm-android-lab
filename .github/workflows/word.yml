@@ -252,6 +252,7 @@ jobs:
           echo
           tools/gx.sh sync
           tools/gx.sh "input keyevent 224" || true
+          tools/gx.sh "logcat -c" || true
           tools/gx.sh "am start -n $PKG/org.cocos2dx.lua.AppActivity"
           ( for i in $(seq 1 8); do sleep 20; sudo docker exec redroid /system/bin/sh -c "screencap -p /data/local/tmp/s$i.png" >/dev/null 2>&1; done ) &
           for i in $(seq 1 90); do
