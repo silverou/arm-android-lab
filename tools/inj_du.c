@@ -64,6 +64,22 @@ static getvms_fn find_getvms(void) {
     return 0;
 }
 
+static void probe_libart(void) {
+    void *h = dlopen("/apex/com.android.art/lib64/libart.so", RTLD_NOW);
+    logmsg("libart handle", h ? 1u : 0u);
+    if (!h) return;
+    static const char *names[] = {
+        "_ZN3art11ClassLinker11DefineClassEPNS_6ThreadERKNS_6DexFileENS_6HandleINS_6mirror11ClassLoaderEEERKNS_6DexFile8ClassDefE",
+        "_ZN3art11ClassLinker11DefineClassEPNS_6ThreadEPKNS_6DexFileENS_6HandleINS_6mirror11ClassLoaderEEERKNS_6DexFile8ClassDefEPKc",
+        "_ZN3art11ClassLinker9FindClassEPNS_6ThreadEPKcNS_6HandleINS_6mirror11ClassLoaderEEE",
+        "_ZN3art9JavaVMExt12AddGlobalRefEPNS_6ThreadENS_6ObjPtrINS_6mirror6ObjectEEE",
+    };
+    for (unsigned i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+        void *p = dlsym(h, names[i]);
+        logmsg(p ? "sym hit" : "sym miss", i);
+    }
+}
+
 static void start_worker(void) {
     unsigned long tid;
     if (g_started) return;
@@ -928,6 +944,7 @@ __attribute__((constructor)) static void ctor(void) {
     jsize n = 0;
     jint r = f(&vm, 1, &n);
     logmsg("getvms rc", (unsigned)r);
+    probe_libart();
     if (r == 0 && vm) {
         g_vm = vm;
         start_worker();
