@@ -165,7 +165,7 @@ static unsigned long find_dynsym(unsigned long base, const char *want) {
     return 0;
 }
 
-typedef void *(*dc_fn)(void *, const char *, int, void *, void *, void *);
+typedef void *(*dc_fn)(void *, void *, const char *, unsigned long, void *, void *, void *);
 static dc_fn g_dc_orig;
 static void *g_dc_target;
 static unsigned char g_dc_save[16];
@@ -184,7 +184,7 @@ static void flush_icache(void *addr, unsigned long len) {
     __asm__ __volatile__("dsb ish; isb" ::: "memory");
 }
 
-static void *dc_hook(void *, const char *, int, void *, void *, void *);
+static void *dc_hook(void *, void *, const char *, unsigned long, void *, void *, void *);
 
 static void dc_set(int on) {
     if (!g_dc_target) return;
@@ -234,11 +234,11 @@ static void dc_capture(void *dexfile, const char *desc) {
     __android_log_print(4, "injdu", "DC save %s size=%lx desc=%s", fn, q1, desc ? desc : "?");
 }
 
-static void *dc_hook(void *self, const char *desc, int a3, void *a4,
-                     void *dexfile, void *classdef) {
+static void *dc_hook(void *cl, void *self, const char *desc, unsigned long flags,
+                     void *loader, void *dexfile, void *classdef) {
     dc_set(0);
     dc_capture(dexfile, desc);
-    void *r = g_dc_orig(self, desc, a3, a4, dexfile, classdef);
+    void *r = g_dc_orig(cl, self, desc, flags, loader, dexfile, classdef);
     dc_set(1);
     return r;
 }
