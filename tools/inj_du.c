@@ -175,6 +175,9 @@ static int g_dc_nseen, g_dc_files;
 static unsigned long g_dc_hash[1024];
 static char jbuf[256];
 
+extern int sigsetjmp(void *env, int savesigs);
+extern void siglongjmp(void *env, int val);
+
 static void flush_icache(void *addr, unsigned long len) {
     char *p = (char *)addr;
     for (unsigned long i = 0; i < len; i += 64)
