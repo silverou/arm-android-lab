@@ -273,7 +273,12 @@ jobs:
             "cat /data/user/0/$PKG/files/load_log.txt 2>/dev/null" > load_log.txt || true
           tail -20 load_log.txt || true
           mkdir -p dd_files 2>/dev/null || true
-          sudo docker cp redroid:/data/user/0/$PKG/files/. dd_files/ 2>/dev/null || true
+          for f in $(sudo docker exec redroid /system/bin/sh -c \
+              "ls /data/user/0/$PKG/files/df_*.dex 2>/dev/null"); do
+            sudo docker exec redroid /system/bin/cat "$f" > "dd_files/$(basename "$f")" 2>/dev/null || true
+          done
+          sudo docker exec redroid /system/bin/sh -c \
+            "ls -l /data/user/0/$PKG/files/df_*.dex 2>/dev/null" | head -20 || true
           ls -l dd_files 2>/dev/null | head -20 || true
           python3 tools/memdump_dump.py || true
           tools/gx.sh "screencap -p /data/local/tmp/s.png" || true
