@@ -212,7 +212,7 @@ static void dc_capture(void *dexfile, const char *desc) {
     for (int i = 0; i < g_dc_nseen; i++) if (g_dc_seen[i] == (unsigned long)dexfile) return;
     g_dc_seen[g_dc_nseen++] = (unsigned long)dexfile;
     unsigned long *q = (unsigned long *)dexfile;
-    unsigned long beg = q[1] & 0x00ffffffffffffffUL;
+    unsigned long beg = q[1] & 0x0000ffffffffffffUL;
     if (beg < 0x1000 || beg > 0x0000800000000000UL) {
         __android_log_print(4, "injdu", "DC bad beg=%lx", beg);
         return;
