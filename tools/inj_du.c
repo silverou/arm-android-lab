@@ -213,7 +213,7 @@ static void dc_capture(void *dexfile, const char *desc) {
     g_dc_seen[g_dc_nseen++] = (unsigned long)dexfile;
     unsigned long *q = (unsigned long *)dexfile;
     char hdr[32] = {0};
-    if (sigsetjmp(jbuf, 1) == 0) {
+    if ((unsigned long)q[1] > 0x1000) {
         for (int i = 0; i < 24; i++) hdr[i] = ((char *)q[1])[i];
     }
     __android_log_print(4, "injdu",
