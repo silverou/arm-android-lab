@@ -207,23 +207,40 @@ static void dc_set(int on) {
     g_dc_on = on;
 }
 
+struct iov64 { void *base; unsigned long len; };
+extern long process_vm_readv(int pid, const struct iov64 *local, unsigned long liovcnt,
+                             const struct iov64 *remote, unsigned long riovcnt,
+                             unsigned long flags);
+extern int getpid(void);
+
+static long vm_read_self(void *dst, const void *src, unsigned long len) {
+    struct iov64 l = {dst, len};
+    struct iov64 r = {(void *)src, len};
+    return process_vm_readv(getpid(), &l, 1, &r, 1, 0);
+}
+
 static void dc_capture(void *dexfile, const char *desc) {
     if (!dexfile || g_dc_nseen >= 250) return;
     for (int i = 0; i < g_dc_nseen; i++) if (g_dc_seen[i] == (unsigned long)dexfile) return;
     g_dc_seen[g_dc_nseen++] = (unsigned long)dexfile;
-    unsigned long *q = (unsigned long *)dexfile;
-    unsigned long beg = q[1] & 0x0000ffffffffffffUL;
-    if (beg < 0x1000 || (beg >> 48) > 0x7f) {
-        __android_log_print(4, "injdu", "DC bad beg=%lx", beg);
+    unsigned long q1 = 0;
+    if (vm_read_self(&q1, (char *)dexfile + 8, 8) != 8) {
+        __android_log_print(4, "injdu", "DC vmfail obj");
         return;
     }
-    char *d = (char *)beg;
-    if (d[0] != 'd' || d[1] != 'e' || d[2] != 'x' || d[3] != 10) {
+    unsigned long beg = q1 & 0x0000ffffffffffffUL;
+    unsigned char hdr[112];
+    if (vm_read_self(hdr, (void *)beg, 112) != 112) {
+        __android_log_print(4, "injdu", "DC vmfail hdr beg=%lx", beg);
+        return;
+    }
+    if (hdr[0] != 'd' || hdr[1] != 'e' || hdr[2] != 'x' || hdr[3] != 10) {
         __android_log_print(4, "injdu", "DC nomagic beg=%lx", beg);
+        logmsg("DC nomagic", (unsigned)beg);
         return;
     }
-    unsigned char *b = (unsigned char *)d;
-    unsigned long fsz = b[32] | (b[33] << 8) | (b[34] << 16) | ((unsigned long)b[35] << 24);
+    unsigned long fsz = (unsigned long)hdr[32] | ((unsigned long)hdr[33] << 8) |
+                        ((unsigned long)hdr[34] << 16) | ((unsigned long)hdr[35] << 24);
     if (fsz < 112 || fsz > 64UL * 1024 * 1024) {
         __android_log_print(4, "injdu", "DC badsize %lx", fsz);
         return;
@@ -239,18 +256,24 @@ static void dc_capture(void *dexfile, const char *desc) {
     *out++ = '.'; *out++ = 'd'; *out++ = 'e'; *out++ = 'x';
     *out = 0;
     int fd = open(fn, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    unsigned long off = 0;
+    char buf[65536];
     if (fd >= 0) {
-        unsigned long off = 0;
         while (off < fsz) {
-            long n = write(fd, d + off, fsz - off);
-            if (n <= 0) break;
-            off += (unsigned long)n;
+            unsigned long chunk = fsz - off;
+            if (chunk > sizeof(buf)) chunk = sizeof(buf);
+            long got = vm_read_self(buf, (char *)beg + off, chunk);
+            if (got <= 0) break;
+            long wr = write(fd, buf, (unsigned long)got);
+            if (wr <= 0) break;
+            off += (unsigned long)wr;
         }
         close(fd);
         if (off == fsz) g_dc_files++;
     }
-    __android_log_print(4, "injdu", "DC save %s size=%lx desc=%s",
-                        fn, fsz, desc ? desc : "?");
+    __android_log_print(4, "injdu", "DC save %s size=%lx got=%lx desc=%s",
+                        fn, fsz, off, desc ? desc : "?");
+    logmsg("DC save bytes", (unsigned)(off / 1024));
 }
 
 static void *dc_hook(void *cl, void *self, const char *desc, unsigned long flags,
