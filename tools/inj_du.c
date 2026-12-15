@@ -276,12 +276,18 @@ static void dc_capture(void *dexfile, const char *desc) {
     logmsg("DC save bytes", (unsigned)(off / 1024));
 }
 
+static int g_dc_calls;
 static void *dc_hook(void *cl, void *self, const char *desc, unsigned long flags,
                      void *loader, void *dexfile, void *classdef) {
     dc_set(0);
     dc_capture(dexfile, desc);
     void *r = g_dc_orig(cl, self, desc, flags, loader, dexfile, classdef);
-    dc_set(1);
+    g_dc_calls++;
+    if (g_dc_calls < 200) {
+        dc_set(1);
+    } else if (g_dc_on) {
+        logmsg("dc hook off", (unsigned)g_dc_calls);
+    }
     return r;
 }
 
