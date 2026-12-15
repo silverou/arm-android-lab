@@ -173,6 +173,7 @@ static int g_dc_on;
 static unsigned long g_dc_seen[256];
 static int g_dc_nseen, g_dc_files;
 static unsigned long g_dc_hash[1024];
+static char jbuf[256];
 
 static void flush_icache(void *addr, unsigned long len) {
     char *p = (char *)addr;
@@ -205,33 +206,47 @@ static void dc_set(int on) {
 
 static void dc_capture(void *dexfile, const char *desc) {
     if (!dexfile || g_dc_nseen >= 250) return;
-    unsigned long p = (unsigned long)dexfile & 0x00ffffffffffffffUL;
-    for (int i = 0; i < g_dc_nseen; i++) if (g_dc_seen[i] == p) return;
-    g_dc_seen[g_dc_nseen++] = p;
-    unsigned long q0 = *(unsigned long *)p;
-    unsigned long q1 = *(unsigned long *)(p + 8);
-    unsigned long beg = q0 & 0x00ffffffffffffffUL;
-    if (q0 == 0 || beg < 0x1000 || q1 < 112 || q1 > 64UL * 1024 * 1024) {
-        __android_log_print(4, "injdu", "DC q0=%lx q1=%lx", q0, q1);
+    for (int i = 0; i < g_dc_nseen; i++) if (g_dc_seen[i] == (unsigned long)dexfile) return;
+    g_dc_seen[g_dc_nseen++] = (unsigned long)dexfile;
+    /* art::DexFile has a std::unique_ptr<const art::DexFile::Header> at offset 0;
+       dereference it to reach the in-memory 'dex\n03x' header. Probe a few
+       pointer-sized fields for a valid header and plausible file size. */
+    unsigned long cand[3] = {
+        *(unsigned long *)dexfile,
+        *(unsigned long *)((char *)dexfile + 8),
+        (unsigned long)dexfile
+    };
+    for (int k = 0; k < 3; k++) {
+        unsigned long beg = cand[k] & 0x00ffffffffffffffUL;
+        if (beg < 0x1000 || beg > 0x0000800000000000UL) continue;
+        char *d = 0;
+        unsigned long fsz = 0;
+        __builtin_memcpy(&d, &beg, 8);
+        /* guard: only dereference if page looks mapped; rely on signal handler */
+        if (sigsetjmp(jbuf, 1) != 0) {
+            logmsg("DC guard", (unsigned)k);
+            return;
+        }
+        if (d[0] != 'd' || d[1] != 'e' || d[2] != 'x' || d[3] != 10) continue;
+        unsigned char *b = (unsigned char *)d;
+        fsz = b[32] | (b[33] << 8) | (b[34] << 16) | ((unsigned long)b[35] << 24);
+        if (fsz < 112 || fsz > 64UL * 1024 * 1024) continue;
+        char fn[96]; char *q = fn;
+        const char *dir = "/data/user/0/com.hongen.app.word/files/";
+        while (*dir) *q++ = *dir++;
+        *q++ = 'd'; *q++ = 'f'; *q++ = '_';
+        unsigned t = (unsigned)g_dc_files; char tb[8]; int tn = 0;
+        if (!t) tb[tn++] = '0';
+        while (t) { tb[tn++] = (char)('0' + t % 10); t /= 10; }
+        while (tn) *q++ = tb[--tn];
+        *q++ = '.'; *q++ = 'd'; *q++ = 'e'; *q++ = 'x'; *q = 0;
+        int fd = open(fn, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+        if (fd >= 0) { write(fd, d, fsz); close(fd); g_dc_files++; }
+        __android_log_print(4, "injdu", "DC save %s size=%lx desc=%s",
+                            fn, fsz, desc ? desc : "?");
         return;
     }
-    char *d = (char *)beg;
-    if (d[0] != 'd' || d[1] != 'e' || d[2] != 'x' || d[3] != 10) {
-        __android_log_print(4, "injdu", "DC nomagic beg=%lx q1=%lx", beg, q1);
-        return;
-    }
-    char fn[96]; char *q = fn;
-    const char *dir = "/data/user/0/com.hongen.app.word/files/";
-    while (*dir) *q++ = *dir++;
-    *q++ = 'd'; *q++ = 'f'; *q++ = '_';
-    unsigned t = (unsigned)g_dc_files; char tb[8]; int tn = 0;
-    if (!t) tb[tn++] = '0';
-    while (t) { tb[tn++] = (char)('0' + t % 10); t /= 10; }
-    while (tn) *q++ = tb[--tn];
-    *q++ = '.'; *q++ = 'd'; *q++ = 'e'; *q++ = 'x'; *q = 0;
-    int fd = open(fn, O_WRONLY | O_CREAT | O_TRUNC, 0644);
-    if (fd >= 0) { write(fd, d, q1); close(fd); g_dc_files++; }
-    __android_log_print(4, "injdu", "DC save %s size=%lx desc=%s", fn, q1, desc ? desc : "?");
+    __android_log_print(4, "injdu", "DC noheader desc=%s", desc ? desc : "?");
 }
 
 static void *dc_hook(void *cl, void *self, const char *desc, unsigned long flags,
