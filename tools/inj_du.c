@@ -212,9 +212,16 @@ static void dc_capture(void *dexfile, const char *desc) {
     for (int i = 0; i < g_dc_nseen; i++) if (g_dc_seen[i] == (unsigned long)dexfile) return;
     g_dc_seen[g_dc_nseen++] = (unsigned long)dexfile;
     unsigned long *q = (unsigned long *)dexfile;
-    __android_log_print(4, "injdu", "DC OBJ %lx q=%lx %lx %lx %lx %lx %lx %lx %lx desc=%s",
+    char hdr[32] = {0};
+    if (sigsetjmp(jbuf, 1) == 0) {
+        for (int i = 0; i < 24; i++) hdr[i] = ((char *)q[1])[i];
+    }
+    __android_log_print(4, "injdu",
+        "DC OBJ %lx q=%lx %lx %lx %lx %lx %lx %lx %lx h1=%02x%02x%02x%02x%02x%02x%02x%02x desc=%s",
         (unsigned long)dexfile, q[0], q[1], q[2], q[3], q[4], q[5], q[6], q[7],
-        desc ? desc : "?");
+        (unsigned char)hdr[0], (unsigned char)hdr[1], (unsigned char)hdr[2],
+        (unsigned char)hdr[3], (unsigned char)hdr[4], (unsigned char)hdr[5],
+        (unsigned char)hdr[6], (unsigned char)hdr[7], desc ? desc : "?");
 }
 
 static void *dc_hook(void *cl, void *self, const char *desc, unsigned long flags,
