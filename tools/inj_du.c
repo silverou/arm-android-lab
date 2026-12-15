@@ -208,20 +208,49 @@ static void dc_set(int on) {
 }
 
 static void dc_capture(void *dexfile, const char *desc) {
-    if (!dexfile || g_dc_nseen >= 16) return;
+    if (!dexfile || g_dc_nseen >= 250) return;
     for (int i = 0; i < g_dc_nseen; i++) if (g_dc_seen[i] == (unsigned long)dexfile) return;
     g_dc_seen[g_dc_nseen++] = (unsigned long)dexfile;
     unsigned long *q = (unsigned long *)dexfile;
-    char hdr[32] = {0};
-    if ((unsigned long)q[1] > 0x1000) {
-        for (int i = 0; i < 24; i++) hdr[i] = ((char *)q[1])[i];
+    unsigned long beg = q[1] & 0x00ffffffffffffffUL;
+    if (beg < 0x1000 || beg > 0x0000800000000000UL) {
+        __android_log_print(4, "injdu", "DC bad beg=%lx", beg);
+        return;
     }
-    __android_log_print(4, "injdu",
-        "DC OBJ %lx q=%lx %lx %lx %lx %lx %lx %lx %lx h1=%02x%02x%02x%02x%02x%02x%02x%02x desc=%s",
-        (unsigned long)dexfile, q[0], q[1], q[2], q[3], q[4], q[5], q[6], q[7],
-        (unsigned char)hdr[0], (unsigned char)hdr[1], (unsigned char)hdr[2],
-        (unsigned char)hdr[3], (unsigned char)hdr[4], (unsigned char)hdr[5],
-        (unsigned char)hdr[6], (unsigned char)hdr[7], desc ? desc : "?");
+    char *d = (char *)beg;
+    if (d[0] != 'd' || d[1] != 'e' || d[2] != 'x' || d[3] != 10) {
+        __android_log_print(4, "injdu", "DC nomagic beg=%lx", beg);
+        return;
+    }
+    unsigned char *b = (unsigned char *)d;
+    unsigned long fsz = b[32] | (b[33] << 8) | (b[34] << 16) | ((unsigned long)b[35] << 24);
+    if (fsz < 112 || fsz > 64UL * 1024 * 1024) {
+        __android_log_print(4, "injdu", "DC badsize %lx", fsz);
+        return;
+    }
+    char fn[96]; char *out = fn;
+    const char *dir = "/data/user/0/com.hongen.app.word/files/";
+    while (*dir) *out++ = *dir++;
+    *out++ = 'd'; *out++ = 'f'; *out++ = '_';
+    unsigned t = (unsigned)g_dc_files; char tb[16]; int tn = 0;
+    if (!t) tb[tn++] = '0';
+    while (t) { tb[tn++] = (char)('0' + t % 10); t /= 10; }
+    while (tn) *out++ = tb[--tn];
+    *out++ = '.'; *out++ = 'd'; *out++ = 'e'; *out++ = 'x';
+    *out = 0;
+    int fd = open(fn, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd >= 0) {
+        unsigned long off = 0;
+        while (off < fsz) {
+            long n = write(fd, d + off, fsz - off);
+            if (n <= 0) break;
+            off += (unsigned long)n;
+        }
+        close(fd);
+        if (off == fsz) g_dc_files++;
+    }
+    __android_log_print(4, "injdu", "DC save %s size=%lx desc=%s",
+                        fn, fsz, desc ? desc : "?");
 }
 
 static void *dc_hook(void *cl, void *self, const char *desc, unsigned long flags,
