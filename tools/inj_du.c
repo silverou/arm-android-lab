@@ -69,6 +69,7 @@ static getvms_fn find_getvms(void) {
 
 
 extern int mprotect(void *addr, unsigned long len, int prot);
+extern void *mmap(void *addr, unsigned long len, int prot, int flags, int fd, long off);
 
 #define DC_SYM "_ZN3art11ClassLinker11DefineClassEPNS_6ThreadEPKcmNS_6HandleINS_6mirror11ClassLoaderEEERKNS_7DexFileERKNS_3dex8ClassDefE"
 
@@ -168,6 +169,7 @@ static unsigned long find_dynsym(unsigned long base, const char *want) {
 typedef void *(*dc_fn)(void *, void *, const char *, unsigned long, void *, void *, void *);
 static dc_fn g_dc_orig;
 static void *g_dc_target;
+static void *g_dc_tramp;
 static unsigned char g_dc_save[16];
 static int g_dc_on;
 static unsigned long g_dc_seen[256];
@@ -190,21 +192,35 @@ static void flush_icache(void *addr, unsigned long len) {
 
 static void *dc_hook(void *, void *, const char *, unsigned long, void *, void *, void *);
 
-static void dc_set(int on) {
+static void dc_install(void) {
     if (!g_dc_target) return;
-    unsigned char sc[16];
-    if (on) {
-        unsigned int i1 = 0x58000050u; /* ldr x16, #8 */
-        unsigned int i2 = 0xD61F0200u; /* br x16 */
-        unsigned long a = (unsigned long)dc_hook;
-        __builtin_memcpy(sc, &i1, 4); __builtin_memcpy(sc + 4, &i2, 4);
-        __builtin_memcpy(sc + 8, &a, 8);
-        __builtin_memcpy(g_dc_target, sc, 16);
-    } else {
-        __builtin_memcpy(g_dc_target, g_dc_save, 16);
+    g_dc_tramp = mmap(0, 4096, 7, 0x22, -1, 0); /* RWX anonymous */
+    if (!g_dc_tramp || g_dc_tramp == (void *)-1) {
+        logmsg("dc mmap fail", 0);
+        g_dc_tramp = 0;
+        return;
     }
+    unsigned char *t = (unsigned char *)g_dc_tramp;
+    __builtin_memcpy(t, g_dc_save, 16);
+    unsigned int i1 = 0x58000050u; /* ldr x16, #8 */
+    unsigned int i2 = 0xD61F0200u; /* br x16 */
+    unsigned long back = (unsigned long)g_dc_target + 16;
+    __builtin_memcpy(t + 16, &i1, 4);
+    __builtin_memcpy(t + 20, &i2, 4);
+    __builtin_memcpy(t + 24, &back, 8);
+    flush_icache(g_dc_tramp, 32);
+
+    unsigned int j1 = 0x58000050u;
+    unsigned int j2 = 0xD61F0200u;
+    unsigned long fwd = (unsigned long)dc_hook;
+    unsigned char sc[16];
+    __builtin_memcpy(sc, &j1, 4);
+    __builtin_memcpy(sc + 4, &j2, 4);
+    __builtin_memcpy(sc + 8, &fwd, 8);
+    __builtin_memcpy(g_dc_target, sc, 16);
     flush_icache(g_dc_target, 16);
-    g_dc_on = on;
+    g_dc_on = 1;
+    logmsg("dc tramp", 1);
 }
 
 struct iov64 { void *base; unsigned long len; };
@@ -276,19 +292,14 @@ static void dc_capture(void *dexfile, const char *desc) {
     logmsg("DC save bytes", (unsigned)(off / 1024));
 }
 
-static int g_dc_calls;
 static void *dc_hook(void *cl, void *self, const char *desc, unsigned long flags,
                      void *loader, void *dexfile, void *classdef) {
-    dc_set(0);
     dc_capture(dexfile, desc);
-    void *r = g_dc_orig(cl, self, desc, flags, loader, dexfile, classdef);
-    g_dc_calls++;
-    if (g_dc_calls < 200) {
-        dc_set(1);
-    } else if (g_dc_on) {
-        logmsg("dc hook off", (unsigned)g_dc_calls);
+    if (g_dc_tramp) {
+        dc_fn f = (dc_fn)g_dc_tramp;
+        return f(cl, self, desc, flags, loader, dexfile, classdef);
     }
-    return r;
+    return g_dc_orig(cl, self, desc, flags, loader, dexfile, classdef);
 }
 
 static void install_dc_hook(void) {
@@ -306,7 +317,7 @@ static void install_dc_hook(void) {
         logmsg("dc mprotect fail", 0);
         return;
     }
-    dc_set(1);
+    dc_install();
     logmsg("dc hook on", g_dc_on);
 }
 
