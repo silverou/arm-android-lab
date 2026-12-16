@@ -288,7 +288,12 @@ static void *dc_hook(void *cl, void *self, const char *desc, unsigned long flags
     dc_set(0);
     dc_capture(dexfile, desc);
     void *r = g_dc_orig(cl, self, desc, flags, loader, dexfile, classdef);
-    dc_set(1);
+    if (g_dc_files >= 10) {
+        g_dc_on = 0;
+        logmsg("dc autooff files", (unsigned)g_dc_files);
+    } else {
+        dc_set(1);
+    }
     return r;
 }
 
