@@ -15,6 +15,7 @@ on:
           - memdump
           - inject
           - selfbuild
+          - login
         default: probe
       gpu_mode:
         description: "redroid gpu mode (guest = software/vulkan-pastel, host = host GL)"
@@ -23,6 +24,14 @@ on:
           - guest
           - host
         default: guest
+      login_phone:
+        description: "phone number for login test (default 13662416252)"
+        type: string
+        default: "13662416252"
+      sms_code:
+        description: "optional SMS verification code; empty = only send code"
+        type: string
+        default: ""
 
 jobs:
   capture:
@@ -48,6 +57,20 @@ jobs:
           python3 tools/mk_libdu_blob.py libdu_patch.so libdu_blob.bin 1316704
           printf 'libdu.so\0\0\0\0\0\0\0\0' > needed_blob.bin
           ls -l libdu_blob.bin needed_blob.bin
+
+      - name: build login injector
+        if: ${{ inputs.mode == 'login' }}
+        run: |
+          set -x
+          clang --version || (sudo apt-get update && sudo apt-get install -y clang)
+          clang -O2 -fPIC -shared -nostdlib -Wl,-soname,libdu.so \
+            -fno-stack-protector -o liblogin_patch.so tools/inj_word_login.c \
+            -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux"
+          ls -l liblogin_patch.so
+          python3 tools/mk_libdu_blob.py liblogin_patch.so liblogin_blob.bin 939544
+          printf 'libCtaApiLib.so\0' > needed_blob.bin
+          python3 -c "print(len(open('needed_blob.bin','rb').read()))"
+          ls -l liblogin_blob.bin needed_blob.bin
 
       - name: binder setup
         run: |
@@ -183,14 +206,14 @@ jobs:
           wc -l props_image.txt || true
 
       - name: download payload
-        if: ${{ inputs.mode != 'selfbuild' }}
+        if: ${{ inputs.mode != 'selfbuild' && inputs.mode != 'login' }}
         run: |
           curl -sL -o app.apk "https://github.com/silverou/arm-android-lab/releases/download/word-v1/com.hongen.app.word_4.5.4.apk"
           ls -la app.apk
           sha256sum app.apk
 
       - name: download self-built payload
-        if: ${{ inputs.mode == 'selfbuild' }}
+        if: ${{ inputs.mode == 'selfbuild' || inputs.mode == 'login' }}
         run: |
           curl -sL -o app.apk "https://github.com/silverou/arm-android-lab/releases/download/word-selfbuild-v1/selfbuild-signed.apk"
           ls -la app.apk
@@ -223,6 +246,93 @@ jobs:
           done
           echo "$out" | grep -a Success
           tools/gx.sh "pm path com.hongen.app.word"
+
+      - name: login test (send sms / optional code)
+        if: ${{ inputs.mode == 'login' }}
+        run: |
+          set -x
+          PKG=com.hongen.app.word
+          python3 - <<'PY' > offsets.env
+          import struct, zipfile
+          z = zipfile.ZipFile('app.apk')
+          fd = open('app.apk', 'rb')
+          def dataoff(name):
+              i = z.getinfo(name)
+              assert i.compress_type == 0, (name, i.compress_type)
+              fd.seek(i.header_offset)
+              h = fd.read(30)
+              nl, el = struct.unpack_from('<HH', h, 26)
+              return i.header_offset + 30 + nl + el
+          target = 'lib/arm64-v8a/libCtaApiLib.so'
+          ld = dataoff(target)
+          cc = dataoff('lib/arm64-v8a/libcocos2dlua.so')
+          d = z.open('lib/arm64-v8a/libcocos2dlua.so').read()
+          rel = d.find(b'libGLESv1_CM.so\x00')
+          assert rel > 0
+          assert z.getinfo(target).file_size == 939544
+          assert ld % 4096 == 0
+          print('LIB_OFF=%d' % ld)
+          print('NEEDED_OFF=%d' % (cc + rel))
+          PY
+          cat offsets.env
+          . ./offsets.env
+          sudo docker cp liblogin_blob.bin redroid:/data/local/tmp/liblogin_blob.bin
+          sudo docker cp needed_blob.bin redroid:/data/local/tmp/needed_blob.bin
+          printf '%s' "${{ inputs.login_phone }}" > login_phone.txt
+          sudo docker cp login_phone.txt redroid:/data/local/tmp/login_phone.txt
+          if [ -n "${{ inputs.sms_code }}" ]; then
+            printf '%s' "${{ inputs.sms_code }}" > login_code.txt
+            sudo docker cp login_code.txt redroid:/data/local/tmp/login_code.txt
+          fi
+          tools/gx.sh "am force-stop $PKG" || true
+          APK_PATH=$(tools/gx.sh "pm path $PKG" | sed -n 's/^package://p' | head -1 | tr -d '\r')
+          echo "APK=$APK_PATH"
+          SZ=$(sudo docker exec redroid /system/bin/sh -c "stat -c %s '$APK_PATH'")
+          echo "apk size $SZ"
+          test "$SZ" = 760494671 || { echo "unexpected apk size"; exit 1; }
+          OWNER=$(sudo docker exec redroid /system/bin/sh -c "stat -c %u:%g /data/user/0/$PKG")
+          echo "app data owner $OWNER"
+          tools/gx.sh "mkdir -p /data/user/0/$PKG/files"
+          tools/gx.sh "cp /data/local/tmp/login_phone.txt /data/user/0/$PKG/files/login_phone.txt"
+          if [ -n "${{ inputs.sms_code }}" ]; then
+            tools/gx.sh "cp /data/local/tmp/login_code.txt /data/user/0/$PKG/files/login_code.txt"
+          else
+            tools/gx.sh "rm -f /data/user/0/$PKG/files/login_code.txt"
+          fi
+          tools/gx.sh "rm -f /data/user/0/$PKG/files/login_log.txt /data/user/0/$PKG/files/login_done"
+          sudo docker exec redroid /system/bin/sh -c "chown -R $OWNER /data/user/0/$PKG/files; chmod 700 /data/user/0/$PKG/files; chmod 644 /data/user/0/$PKG/files/login_phone.txt; chmod 644 /data/user/0/$PKG/files/login_code.txt 2>/dev/null || true"
+          sudo docker exec redroid /system/bin/sh -c "dd if=/data/local/tmp/liblogin_blob.bin of='$APK_PATH' bs=4096 seek=$((LIB_OFF/4096)) conv=notrunc 2>&1 | tail -1"
+          sudo docker exec redroid /system/bin/sh -c "dd if=/data/local/tmp/needed_blob.bin of='$APK_PATH' bs=1 seek=$NEEDED_OFF conv=notrunc 2>&1 | tail -1"
+          tools/gx.sh sync
+          tools/gx.sh "input keyevent 224" || true
+          tools/gx.sh "wm dismiss-keyguard" || true
+          tools/gx.sh "settings put system screen_off_timeout 2147483647" || true
+          tools/gx.sh "svc power stayon true" || true
+          tools/gx.sh "logcat -c" || true
+          tools/gx.sh "am start -n $PKG/org.cocos2dx.lua.AppActivity"
+          for i in $(seq 1 48); do
+            m=$(sudo docker exec redroid /system/bin/sh -c "cat /data/user/0/$PKG/files/login_done 2>/dev/null" | tr -d '\r')
+            if [ -n "$m" ]; then echo "LOGIN MARKER $m after $((i*5))s"; break; fi
+            if [ $((i % 4)) -eq 0 ]; then
+              sudo docker exec redroid /system/bin/sh -c "tail -4 /data/user/0/$PKG/files/login_log.txt 2>/dev/null" || true
+            fi
+            if [ $((i % 3)) -eq 0 ]; then
+              sudo docker exec redroid /system/bin/sh -c "screencap -p /data/local/tmp/ls$i.png" >/dev/null 2>&1 || true
+            fi
+            sleep 5
+          done
+          sleep 3
+          sudo docker exec redroid /system/bin/cat /data/user/0/$PKG/files/login_log.txt > login_log.txt 2>/dev/null || true
+          tail -120 login_log.txt || true
+          tools/gx.sh "dumpsys activity activities" > login_activities.txt 2>/dev/null || true
+          tools/gx.sh "logcat -d -v time" > logcat_login.txt 2>/dev/null || true
+          tools/gx.sh "logcat -d -b crash -v time" > crash_login.txt 2>/dev/null || true
+          for i in $(seq 1 48); do
+            sudo docker exec redroid /system/bin/cat /data/local/tmp/ls$i.png > ls$i.png 2>/dev/null || true
+          done
+          ls -l ls*.png login_log.txt 2>/dev/null | tail -8 || true
+          grep -aE "injlogin|showLoginView|loginWithMobile|sendSMS|sendCode|sms|SMS|验证码|Exception|FATAL|Fatal signal" logcat_login.txt | tail -100 || true
+          tools/gx.sh "am force-stop $PKG" || true
 
       - name: selfbuild smoke run
         if: ${{ inputs.mode == 'selfbuild' }}
@@ -604,6 +714,11 @@ jobs:
             selfbuild_activities.txt
             sb12.png
             sb24.png
+            login_log.txt
+            login_activities.txt
+            logcat_login.txt
+            crash_login.txt
+            ls*.png
             shot*.png
             dd_files
             libart_define.txt
