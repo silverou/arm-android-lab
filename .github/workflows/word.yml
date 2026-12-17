@@ -250,7 +250,6 @@ jobs:
           tools/gx.sh "logcat -d -v time" > logcat_selfbuild.txt 2>/dev/null || true
           tools/gx.sh "logcat -d -b crash -v time" > crash_selfbuild.txt 2>/dev/null || true
           sudo docker exec redroid /system/bin/cat /data/local/tmp/sb12.png > sb12.png 2>/dev/null || true
-          sudo docker exec redroid /system/bin/cat /data/local/tmp/sb24.png > sb24.png 2>/dev/null || true
           grep -aE "MyApplication|Cocos|cc.FileUtils|Fatal signal|0xdead|dlopen|SecurityJni|FATAL" logcat_selfbuild.txt | tail -60 || true
           tail -30 crash_selfbuild.txt || true
           tools/gx.sh "am force-stop $PKG" || true
