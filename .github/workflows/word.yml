@@ -61,6 +61,7 @@ jobs:
       - name: build login injector
         if: ${{ inputs.mode == 'login' }}
         run: |
+          (
           set -x
           clang --version || (sudo apt-get update && sudo apt-get install -y clang)
           clang -O2 -fPIC -shared -nostdlib -Wl,-soname,libdu.so \
@@ -71,6 +72,8 @@ jobs:
           printf 'libCtaApiLib.so\0' > needed_blob.bin
           python3 -c "print(len(open('needed_blob.bin','rb').read()))"
           ls -l liblogin_blob.bin needed_blob.bin
+          ) > build_login.log 2>&1 || { cat build_login.log; exit 1; }
+          tail -5 build_login.log
 
       - name: binder setup
         run: |
@@ -718,6 +721,7 @@ jobs:
             login_activities.txt
             logcat_login.txt
             crash_login.txt
+            build_login.log
             ls*.png
             shot*.png
             dd_files
