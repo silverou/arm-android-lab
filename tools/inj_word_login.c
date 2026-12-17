@@ -792,26 +792,40 @@ static void do_login(JNIEnv *env) {
     jobject dec = find_decor_want(env, "Login", actname, sizeof(actname));
     log_kv("login act", actname);
     if (dec) {
-        int seen = 0;
-        jobject phone_edit = find_edit_by_hint_rec(env, dec, 0, "手机号", &seen);
-        log_kvi("edits", seen);
-        if (!phone_edit) phone_edit = find_edit_rec(env, dec, 0, 0, &seen);
-        if (phone_edit) {
-            int ok = set_edit_text(env, phone_edit, phone);
-            log_kvi("set phone ok", ok);
-            (*env)->DeleteLocalRef(env, phone_edit);
-            sleep_s(1);
-            int ck = check_privacy_rec(env, dec, 0);
-            log_kvi("privacy check", ck);
-            sleep_s(2);
-            int btn = get_r_id(env, loader, "he.d$h", "login_or_rigister_btn");
-            log_kvi("login btn id", btn);
-            if (btn > 0) click_by_id(env, dec, btn);
-            sleep_s(2);
-            dump_ui(env, "after_click");
+        int phone_id = get_r_id(env, loader, "he.d$h", "mobile_num");
+        int cb_id = get_r_id(env, loader, "he.d$h", "mobile_login_privacy");
+        int btn_id = get_r_id(env, loader, "he.d$h", "login_or_rigister_btn");
+        log_kvi("phone id", phone_id);
+        log_kvi("cb id", cb_id);
+        log_kvi("btn id", btn_id);
+        jclass cl2 = (*env)->FindClass(env, "java/lang/ClassLoader");
+        jmethodID lc2 = cl2 ? (*env)->GetMethodID(env, cl2, "loadClass",
+                                                  "(Ljava/lang/String;)Ljava/lang/Class;") : 0;
+        jstring mc = (*env)->NewStringUTF(env, "ztest.MainOp");
+        jobject mo = (lc2 && mc) ? (*env)->CallObjectMethod(env, loader, lc2, mc) : 0;
+        if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); mo = 0; }
+        jmethodID ru = mo ? (*env)->GetStaticMethodID(env, (jclass)mo, "runOnUi",
+                             "(Landroid/view/View;Ljava/lang/String;III)V") : 0;
+        if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); ru = 0; }
+        if (ru && phone_id > 0 && cb_id > 0 && btn_id > 0) {
+            jstring jp = (*env)->NewStringUTF(env, phone);
+            (*env)->CallStaticVoidMethod(env, (jclass)mo, ru, dec, jp, phone_id, cb_id, btn_id);
+            if ((*env)->ExceptionCheck(env)) {
+                (*env)->ExceptionDescribe(env);
+                (*env)->ExceptionClear(env);
+                log_line("runOnUi exception");
+            } else {
+                log_line("runOnUi posted");
+            }
+            if (jp) (*env)->DeleteLocalRef(env, jp);
         } else {
-            log_line("no login edit");
+            log_line("runOnUi unavailable");
         }
+        if (mo) (*env)->DeleteLocalRef(env, mo);
+        if (mc) (*env)->DeleteLocalRef(env, mc);
+        if (cl2) (*env)->DeleteLocalRef(env, cl2);
+        sleep_s(3);
+        dump_ui(env, "after_click");
         (*env)->DeleteLocalRef(env, dec);
     } else {
         log_line("no login decor");
