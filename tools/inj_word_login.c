@@ -427,6 +427,202 @@ static jobject current_decor(JNIEnv *env, char *actname, int actcap) {
     return 0;
 }
 
+static jobject decor_of_activity(JNIEnv *env, jobject act) {
+    jclass ac = (*env)->FindClass(env, "android/app/Activity");
+    jmethodID gw = ac ? (*env)->GetMethodID(env, ac, "getWindow", "()Landroid/view/Window;") : 0;
+    jobject win = gw ? (*env)->CallObjectMethod(env, act, gw) : 0;
+    if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); win = 0; }
+    jobject dec = 0;
+    if (win) {
+        jclass wc = (*env)->FindClass(env, "android/view/Window");
+        jmethodID gd = wc ? (*env)->GetMethodID(env, wc, "getDecorView", "()Landroid/view/View;") : 0;
+        dec = gd ? (*env)->CallObjectMethod(env, win, gd) : 0;
+        if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); dec = 0; }
+        if (wc) (*env)->DeleteLocalRef(env, wc);
+        (*env)->DeleteLocalRef(env, win);
+    }
+    if (ac) (*env)->DeleteLocalRef(env, ac);
+    return dec;
+}
+
+static jobject find_decor_want(JNIEnv *env, const char *want, char *actname, int cap) {
+    int n = activity_count(env);
+    int pick = -1, fallback = -1;
+    for (int i = 0; i < n; i++) {
+        jboolean found = 0;
+        jobject act = get_activity_record_activity(env, i, &found);
+        if (!act) continue;
+        char nm[160]; get_class_name(env, act, nm, sizeof(nm));
+        if (want && str_has(nm, want)) { pick = i; (*env)->DeleteLocalRef(env, act); break; }
+        if (fallback < 0) fallback = i;
+        (*env)->DeleteLocalRef(env, act);
+    }
+    int idx = pick >= 0 ? pick : fallback;
+    if (idx < 0) return 0;
+    jboolean found = 0;
+    jobject act = get_activity_record_activity(env, idx, &found);
+    if (!act) return 0;
+    get_class_name(env, act, actname, cap);
+    jobject dec = decor_of_activity(env, act);
+    (*env)->DeleteLocalRef(env, act);
+    return dec;
+}
+
+static jobject find_edit_by_hint_rec(JNIEnv *env, jobject view, int depth,
+                                     const char *needle, int *count) {
+    if (!view || depth > 40) return 0;
+    jclass vg = (*env)->FindClass(env, "android/view/ViewGroup");
+    jclass edc = (*env)->FindClass(env, "android/widget/EditText");
+    jclass tvc = (*env)->FindClass(env, "android/widget/TextView");
+    jobject res = 0;
+    if (edc && (*env)->IsInstanceOf(env, view, edc)) {
+        char hint[256]; hint[0] = 0;
+        if (tvc) {
+            jmethodID gh = (*env)->GetMethodID(env, tvc, "getHint", "()Ljava/lang/CharSequence;");
+            if (gh) view_text(env, view, gh, hint, sizeof(hint));
+        }
+        if (count) (*count)++;
+        if (hint[0] && str_has(hint, needle)) res = (*env)->NewLocalRef(env, view);
+    }
+    if (!res && vg && (*env)->IsInstanceOf(env, view, vg)) {
+        jmethodID gc = (*env)->GetMethodID(env, vg, "getChildCount", "()I");
+        jmethodID ga = (*env)->GetMethodID(env, vg, "getChildAt", "(I)Landroid/view/View;");
+        if (gc && ga) {
+            jint n = (*env)->CallIntMethod(env, view, gc);
+            if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); n = 0; }
+            for (jint i = 0; i < n && !res; i++) {
+                jobject ch = (*env)->CallObjectMethod(env, view, ga, i);
+                if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); break; }
+                if (ch) {
+                    res = find_edit_by_hint_rec(env, ch, depth + 1, needle, count);
+                    (*env)->DeleteLocalRef(env, ch);
+                }
+            }
+        }
+    }
+    if (vg) (*env)->DeleteLocalRef(env, vg);
+    if (edc) (*env)->DeleteLocalRef(env, edc);
+    if (tvc) (*env)->DeleteLocalRef(env, tvc);
+    return res;
+}
+
+static jobject find_view_by_id_rec(JNIEnv *env, jobject view, int depth, int target) {
+    if (!view || depth > 40) return 0;
+    jclass vc = (*env)->FindClass(env, "android/view/View");
+    jclass vg = (*env)->FindClass(env, "android/view/ViewGroup");
+    jobject res = 0;
+    if (vc) {
+        jmethodID gi = (*env)->GetMethodID(env, vc, "getId", "()I");
+        jint id = gi ? (*env)->CallIntMethod(env, view, gi) : -1;
+        if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); id = -1; }
+        if (id == target) res = (*env)->NewLocalRef(env, view);
+    }
+    if (!res && vg && (*env)->IsInstanceOf(env, view, vg)) {
+        jmethodID gc = (*env)->GetMethodID(env, vg, "getChildCount", "()I");
+        jmethodID ga = (*env)->GetMethodID(env, vg, "getChildAt", "(I)Landroid/view/View;");
+        if (gc && ga) {
+            jint n = (*env)->CallIntMethod(env, view, gc);
+            if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); n = 0; }
+            for (jint i = 0; i < n && !res; i++) {
+                jobject ch = (*env)->CallObjectMethod(env, view, ga, i);
+                if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); break; }
+                if (ch) {
+                    res = find_view_by_id_rec(env, ch, depth + 1, target);
+                    (*env)->DeleteLocalRef(env, ch);
+                }
+            }
+        }
+    }
+    if (vc) (*env)->DeleteLocalRef(env, vc);
+    if (vg) (*env)->DeleteLocalRef(env, vg);
+    return res;
+}
+
+static int check_privacy_rec(JNIEnv *env, jobject view, int depth) {
+    if (!view || depth > 40) return 0;
+    jclass cb = (*env)->FindClass(env, "android/widget/CheckBox");
+    jclass vg = (*env)->FindClass(env, "android/view/ViewGroup");
+    jclass tvc = (*env)->FindClass(env, "android/widget/TextView");
+    int hit = 0;
+    if (cb && (*env)->IsInstanceOf(env, view, cb)) {
+        char text[256]; text[0] = 0;
+        if (tvc) {
+            jmethodID gt = (*env)->GetMethodID(env, tvc, "getText", "()Ljava/lang/CharSequence;");
+            if (gt) view_text(env, view, gt, text, sizeof(text));
+        }
+        if (str_has(text, "同意") || str_has(text, "Agree") || str_has(text, "Privacy")) {
+            jclass cc = (*env)->GetObjectClass(env, view);
+            jmethodID sc = cc ? (*env)->GetMethodID(env, cc, "setChecked", "(Z)V") : 0;
+            if (sc) {
+                (*env)->CallVoidMethod(env, view, sc, 1);
+                if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+                log_kv("check text", text);
+                hit = 1;
+            }
+            if (cc) (*env)->DeleteLocalRef(env, cc);
+        }
+    }
+    if (!hit && vg && (*env)->IsInstanceOf(env, view, vg)) {
+        jmethodID gc = (*env)->GetMethodID(env, vg, "getChildCount", "()I");
+        jmethodID ga = (*env)->GetMethodID(env, vg, "getChildAt", "(I)Landroid/view/View;");
+        if (gc && ga) {
+            jint n = (*env)->CallIntMethod(env, view, gc);
+            if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); n = 0; }
+            for (jint i = 0; i < n && !hit; i++) {
+                jobject ch = (*env)->CallObjectMethod(env, view, ga, i);
+                if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); break; }
+                if (ch) {
+                    hit = check_privacy_rec(env, ch, depth + 1);
+                    (*env)->DeleteLocalRef(env, ch);
+                }
+            }
+        }
+    }
+    if (cb) (*env)->DeleteLocalRef(env, cb);
+    if (vg) (*env)->DeleteLocalRef(env, vg);
+    if (tvc) (*env)->DeleteLocalRef(env, tvc);
+    return hit;
+}
+
+static int get_r_id(JNIEnv *env, jobject loader, const char *cls, const char *field) {
+    jclass cl = (*env)->FindClass(env, "java/lang/ClassLoader");
+    jmethodID lc = cl ? (*env)->GetMethodID(env, cl, "loadClass",
+                                            "(Ljava/lang/String;)Ljava/lang/Class;") : 0;
+    jstring cn = (*env)->NewStringUTF(env, cls);
+    jobject rc = (lc && cn) ? (*env)->CallObjectMethod(env, loader, lc, cn) : 0;
+    if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); rc = 0; }
+    int out = -1;
+    if (rc) {
+        jfieldID fid = (*env)->GetStaticFieldID(env, (jclass)rc, field, "I");
+        if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); fid = 0; }
+        if (fid) {
+            out = (int)(*env)->GetStaticIntField(env, (jclass)rc, fid);
+            if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); out = -1; }
+        }
+    }
+    if (rc) (*env)->DeleteLocalRef(env, rc);
+    if (cn) (*env)->DeleteLocalRef(env, cn);
+    if (cl) (*env)->DeleteLocalRef(env, cl);
+    return out;
+}
+
+static int click_by_id(JNIEnv *env, jobject decor, int target) {
+    jobject v = find_view_by_id_rec(env, decor, 0, target);
+    if (!v) { log_kvi("btn not found", target); return 0; }
+    jclass vc = (*env)->FindClass(env, "android/view/View");
+    jmethodID ge = vc ? (*env)->GetMethodID(env, vc, "isEnabled", "()Z") : 0;
+    jmethodID pc = vc ? (*env)->GetMethodID(env, vc, "performClick", "()Z") : 0;
+    int en = ge ? (int)(*env)->CallBooleanMethod(env, v, ge) : -1;
+    if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); en = -1; }
+    log_kvi("btn enabled", en);
+    jboolean r = pc ? (*env)->CallBooleanMethod(env, v, pc) : 0;
+    if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); r = 0; }
+    log_kvi("btn click", (int)r);
+    if (vc) (*env)->DeleteLocalRef(env, vc);
+    (*env)->DeleteLocalRef(env, v);
+    return (int)r;
+}
+
 static int set_edit_text(JNIEnv *env, jobject view, const char *text) {
     if (!view) return 0;
     jclass tvc = (*env)->FindClass(env, "android/widget/TextView");
@@ -593,49 +789,32 @@ static void do_login(JNIEnv *env) {
     dump_ui(env, "after_show");
 
     char actname[160]; actname[0] = 0;
-    jobject dec = current_decor(env, actname, sizeof(actname));
-    log_kv("top act", actname);
-    int seen = 0;
-    jobject phone_edit = dec ? find_edit_rec(env, dec, 0, 0, &seen) : 0;
-    if (dec && !phone_edit) {
-        static const char *nav[] = {"手机号登录", "验证码登录", "其他方式登录", "其他方式", "账号密码登录"};
-        int navok = 0;
-        for (int i = 0; i < 5 && !navok; i++) {
-            int budget = 4000;
-            navok = click_text_rec(env, dec, nav[i], 0, &budget);
-        }
-        log_kvi("nav click", navok);
-        sleep_s(4);
-        if (navok) {
-            dump_ui(env, "after_nav");
-            (*env)->DeleteLocalRef(env, dec);
-            actname[0] = 0;
-            dec = current_decor(env, actname, sizeof(actname));
-            log_kv("nav act", actname);
-            seen = 0;
-            phone_edit = dec ? find_edit_rec(env, dec, 0, 0, &seen) : 0;
-        }
-    }
+    jobject dec = find_decor_want(env, "Login", actname, sizeof(actname));
+    log_kv("login act", actname);
     if (dec) {
-        log_kvi("edit count seen", seen);
+        int seen = 0;
+        jobject phone_edit = find_edit_by_hint_rec(env, dec, 0, "手机号", &seen);
+        log_kvi("edits", seen);
+        if (!phone_edit) phone_edit = find_edit_rec(env, dec, 0, 0, &seen);
         if (phone_edit) {
             int ok = set_edit_text(env, phone_edit, phone);
             log_kvi("set phone ok", ok);
             (*env)->DeleteLocalRef(env, phone_edit);
             sleep_s(1);
-            static const char *words[] = {"获取验证码", "发送验证码", "获取", "发送"};
-            int clicked = 0, budget = 4000;
-            for (int i = 0; i < 4 && !clicked; i++) {
-                budget = 4000;
-                clicked = click_text_rec(env, dec, words[i], 0, &budget);
-            }
-            log_kvi("send click", clicked);
+            int ck = check_privacy_rec(env, dec, 0);
+            log_kvi("privacy check", ck);
+            sleep_s(2);
+            int btn = get_r_id(env, loader, "he.d$h", "login_or_rigister_btn");
+            log_kvi("login btn id", btn);
+            if (btn > 0) click_by_id(env, dec, btn);
+            sleep_s(2);
+            dump_ui(env, "after_click");
         } else {
-            log_line("no edittext found");
+            log_line("no login edit");
         }
         (*env)->DeleteLocalRef(env, dec);
     } else {
-        log_line("no active decor");
+        log_line("no login decor");
     }
     sleep_s(8);
     dump_ui(env, "after_send");
