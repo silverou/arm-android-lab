@@ -14,6 +14,7 @@ on:
           - classdump
           - memdump
           - inject
+          - selfbuild
         default: probe
       gpu_mode:
         description: "redroid gpu mode (guest = software/vulkan-pastel, host = host GL)"
@@ -182,10 +183,19 @@ jobs:
           wc -l props_image.txt || true
 
       - name: download payload
+        if: ${{ inputs.mode != 'selfbuild' }}
         run: |
           curl -sL -o app.apk "https://github.com/silverou/arm-android-lab/releases/download/word-v1/com.hongen.app.word_4.5.4.apk"
           ls -la app.apk
           sha256sum app.apk
+
+      - name: download self-built payload
+        if: ${{ inputs.mode == 'selfbuild' }}
+        run: |
+          curl -sL -o app.apk "https://github.com/silverou/arm-android-lab/releases/download/word-selfbuild-v1/selfbuild-signed.apk"
+          ls -la app.apk
+          sha256sum app.apk
+          test "$(stat -c %s app.apk)" = 736066127
 
       - name: install app
         run: |
@@ -213,6 +223,34 @@ jobs:
           done
           echo "$out" | grep -a Success
           tools/gx.sh "pm path com.hongen.app.word"
+
+      - name: selfbuild smoke run
+        if: ${{ inputs.mode == 'selfbuild' }}
+        run: |
+          set -x
+          PKG=com.hongen.app.word
+          tools/gx.sh "input keyevent 224" || true
+          tools/gx.sh "wm dismiss-keyguard" || true
+          tools/gx.sh "settings put system screen_off_timeout 2147483647" || true
+          tools/gx.sh "svc power stayon true" || true
+          tools/gx.sh "logcat -c" || true
+          tools/gx.sh "am start -n $PKG/org.cocos2dx.lua.AppActivity" || true
+          for i in $(seq 1 24); do
+            sleep 5
+            PID=$(tools/gx.sh "pidof $PKG" | tr -d '\r' | awk '{print $1}')
+            echo "T+$((i*5))s pid=$PID"
+            if [ -n "$PID" ]; then
+              tools/gx.sh "screencap -p /data/local/tmp/sb$i.png" >/dev/null 2>&1 || true
+            fi
+          done
+          tools/gx.sh "dumpsys activity activities" > selfbuild_activities.txt 2>/dev/null || true
+          tools/gx.sh "logcat -d -v time" > logcat_selfbuild.txt 2>/dev/null || true
+          tools/gx.sh "logcat -d -b crash -v time" > crash_selfbuild.txt 2>/dev/null || true
+          sudo docker exec redroid /system/bin/cat /data/local/tmp/sb12.png > sb12.png 2>/dev/null || true
+          sudo docker exec redroid /system/bin/cat /data/local/tmp/sb24.png > sb24.png 2>/dev/null || true
+          grep -aE "MyApplication|Cocos|cc.FileUtils|Fatal signal|0xdead|dlopen|SecurityJni|FATAL" logcat_selfbuild.txt | tail -60 || true
+          tail -30 crash_selfbuild.txt || true
+          tools/gx.sh "am force-stop $PKG" || true
 
       - name: inject bootstrap (no frida)
         if: ${{ inputs.mode == 'inject' }}
@@ -559,6 +597,11 @@ jobs:
             load_log.txt
             logcat_inject.txt
             crash_inject.txt
+            logcat_selfbuild.txt
+            crash_selfbuild.txt
+            selfbuild_activities.txt
+            sb12.png
+            sb24.png
             shot*.png
             dd_files
             libart_define.txt
