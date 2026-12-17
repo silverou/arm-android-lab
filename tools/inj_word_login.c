@@ -9,6 +9,7 @@
 #include <stdint.h>
 
 extern int open(const char *path, int flags, ...);
+extern long read(int fd, void *buf, unsigned long count);
 extern long write(int fd, const void *buf, unsigned long count);
 extern int close(int fd);
 extern int nanosleep(const void *req, void *rem);
