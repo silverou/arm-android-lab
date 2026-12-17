@@ -235,7 +235,10 @@ jobs:
           tools/gx.sh "svc power stayon true" || true
           tools/gx.sh "logcat -c" || true
           tools/gx.sh "am start -n $PKG/org.cocos2dx.lua.AppActivity" || true
-          for i in $(seq 1 24); do
+          python3 tools/accept_privacy.py 8 || true
+          sleep 5
+          python3 tools/accept_privacy.py 8 || true
+          for i in $(seq 1 12); do
             sleep 5
             PID=$(tools/gx.sh "pidof $PKG" | tr -d '\r' | awk '{print $1}')
             echo "T+$((i*5))s pid=$PID"
