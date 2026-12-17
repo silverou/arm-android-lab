@@ -195,7 +195,7 @@ jobs:
           curl -sL -o app.apk "https://github.com/silverou/arm-android-lab/releases/download/word-selfbuild-v1/selfbuild-signed.apk"
           ls -la app.apk
           sha256sum app.apk
-          test "$(stat -c %s app.apk)" = 760801871
+          test "$(stat -c %s app.apk)" = 760494671
 
       - name: install app
         run: |
