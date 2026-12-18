@@ -833,6 +833,7 @@ static void do_login(JNIEnv *env) {
         jobject phone_edit = find_edit_by_hint_rec(env, dec, 0, "手机号", &seen);
         jobject cb_view = find_privacy_cb_rec(env, dec, 0);
         int btn_id = get_r_id(env, loader, "he.d$h", "login_or_rigister_btn");
+        jobject btn_view = (btn_id > 0) ? find_view_by_id_rec(env, dec, 0, btn_id) : 0;
         jclass cl2 = (*env)->FindClass(env, "java/lang/ClassLoader");
         jmethodID lc2 = cl2 ? (*env)->GetMethodID(env, cl2, "loadClass",
                                                   "(Ljava/lang/String;)Ljava/lang/Class;") : 0;
@@ -840,17 +841,16 @@ static void do_login(JNIEnv *env) {
         jobject mo = (lc2 && mc) ? (*env)->CallObjectMethod(env, loader, lc2, mc) : 0;
         if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); mo = 0; }
         jmethodID ru = mo ? (*env)->GetStaticMethodID(env, (jclass)mo, "runOnUi",
-                             "(Landroid/view/View;IILjava/lang/String;)V") : 0;
+                             "(Landroid/view/View;Landroid/view/View;Ljava/lang/String;Landroid/view/View;)V") : 0;
         if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); ru = 0; }
         log_kvi("edits", seen);
         log_kvi("btn id", btn_id);
         log_kvi("has phone", phone_edit ? 1 : 0);
         log_kvi("has cb", cb_view ? 1 : 0);
-        if (ru) {
-            int phone_id = get_r_id(env, loader, "he.d$h", "mobile_num");
-            int cb_id = get_r_id(env, loader, "he.d$h", "mobile_login_privacy");
+        log_kvi("has btn", btn_view ? 1 : 0);
+        if (ru && phone_edit && cb_view && btn_view) {
             jstring jp = (*env)->NewStringUTF(env, phone);
-            (*env)->CallStaticVoidMethod(env, (jclass)mo, ru, dec, phone_id, cb_id, jp);
+            (*env)->CallStaticVoidMethod(env, (jclass)mo, ru, phone_edit, cb_view, jp, btn_view);
             if ((*env)->ExceptionCheck(env)) {
                 (*env)->ExceptionDescribe(env);
                 (*env)->ExceptionClear(env);
@@ -864,6 +864,7 @@ static void do_login(JNIEnv *env) {
         }
         if (phone_edit) (*env)->DeleteLocalRef(env, phone_edit);
         if (cb_view) (*env)->DeleteLocalRef(env, cb_view);
+        if (btn_view) (*env)->DeleteLocalRef(env, btn_view);
         if (mo) (*env)->DeleteLocalRef(env, mo);
         if (mc) (*env)->DeleteLocalRef(env, mc);
         if (cl2) (*env)->DeleteLocalRef(env, cl2);
@@ -887,7 +888,7 @@ static void do_login(JNIEnv *env) {
             jclass cl3 = (*env)->FindClass(env, "java/lang/ClassLoader");
             jmethodID lc3 = cl3 ? (*env)->GetMethodID(env, cl3, "loadClass",
                                                       "(Ljava/lang/String;)Ljava/lang/Class;") : 0;
-            jstring mc3 = (*env)->NewStringUTF(env, "ztest.MainOp");
+            jstring mc3 = (*env)->NewStringUTF(env, "ztest.CodeOp");
             jobject mo3 = (lc3 && mc3) ? (*env)->CallObjectMethod(env, loader, lc3, mc3) : 0;
             if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); mo3 = 0; }
             jmethodID ru3 = mo3 ? (*env)->GetStaticMethodID(env, (jclass)mo3, "runOnUi",
