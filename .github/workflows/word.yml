@@ -803,6 +803,10 @@ jobs:
             logcat_login.txt
             crash_login.txt
             build_login.log
+            appdata.tar
+            appdata_list.txt
+            flows.mitm
+            logs_dump.txt
             ls*.png
             shot*.png
             dd_files
