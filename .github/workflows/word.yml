@@ -408,6 +408,10 @@ jobs:
           done
           ls -l ls*.png login_log.txt 2>/dev/null | tail -8 || true
           grep -aE "injlogin|showLoginView|loginWithMobile|sendSMS|sendCode|sms|SMS|验证码|Exception|FATAL|Fatal signal" logcat_login.txt | tail -100 || true
+          echo "--- app data snapshot ---"
+          sudo docker exec redroid /system/bin/sh -c "cd /data/user/0/$PKG && tar -cf /data/local/tmp/appdata.tar shared_prefs databases files 2>/dev/null; ls -laR /data/user/0/$PKG/shared_prefs /data/user/0/$PKG/databases 2>/dev/null" > appdata_list.txt 2>&1 || true
+          sudo docker exec redroid /system/bin/cat /data/local/tmp/appdata.tar > appdata.tar 2>/dev/null || true
+          ls -l appdata.tar || true
           echo "--- MITM flows ---"
           cp /tmp/flows.mitm flows.mitm 2>/dev/null || true
           python3 tools/flows_dump.py > logs_dump.txt 2>&1 || true
