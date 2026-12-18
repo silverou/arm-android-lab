@@ -331,6 +331,7 @@ jobs:
             done
           fi
           for i in $(seq 1 120); do
+            sleep 5
             m=$(sudo docker exec redroid /system/bin/sh -c "cat /data/user/0/$PKG/files/login_done 2>/dev/null" | tr -d '\r')
             if [ -n "$m" ]; then echo "LOGIN MARKER $m after $((i*5))s"; break; fi
             if [ $((i % 4)) -eq 0 ]; then
@@ -339,7 +340,6 @@ jobs:
             if [ $((i % 3)) -eq 0 ]; then
               sudo docker exec redroid /system/bin/sh -c "screencap -p /data/local/tmp/ls$i.png" >/dev/null 2>&1 || true
             fi
-            sleep 5
           done
           sleep 3
           sudo docker exec redroid /system/bin/cat /data/user/0/$PKG/files/login_log.txt > login_log.txt 2>/dev/null || true
