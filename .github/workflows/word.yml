@@ -313,7 +313,24 @@ jobs:
           tools/gx.sh "svc power stayon true" || true
           tools/gx.sh "logcat -c" || true
           tools/gx.sh "am start -n $PKG/org.cocos2dx.lua.AppActivity"
-          for i in $(seq 1 48); do
+          # OTP relay (Pinyin v129/v175): user reports the SMS code in chat,
+          # it is posted as a comment on issue #1, and this same app session
+          # picks it up and submits loginWithMobile without restarting.
+          if [ -z "${{ inputs.sms_code }}" ]; then
+            for relay in $(seq 1 180); do
+              code=$(GH_TOKEN="${{ github.token }}" python3 tools/word_otp_relay.py 1 "${{ github.actor }}" 2>/dev/null | tail -1 || true)
+              if [ -n "$code" ]; then
+                echo "OTP_RELAY $code after $((relay*5))s"
+                printf '%s' "$code" > login_code.txt
+                sudo docker cp login_code.txt redroid:/data/local/tmp/login_code.txt
+                tools/gx.sh "cp /data/local/tmp/login_code.txt /data/user/0/$PKG/files/login_code.txt"
+                sudo docker exec redroid /system/bin/sh -c "chmod 644 /data/user/0/$PKG/files/login_code.txt"
+                break
+              fi
+              sleep 5
+            done
+          fi
+          for i in $(seq 1 120); do
             m=$(sudo docker exec redroid /system/bin/sh -c "cat /data/user/0/$PKG/files/login_done 2>/dev/null" | tr -d '\r')
             if [ -n "$m" ]; then echo "LOGIN MARKER $m after $((i*5))s"; break; fi
             if [ $((i % 4)) -eq 0 ]; then
