@@ -398,6 +398,8 @@ jobs:
             fi
           done
           sleep 3
+          echo "--- member auth signin + resource unlock ---"
+          python3 tools/word_member_auth.py || true
           sudo docker exec redroid /system/bin/cat /data/user/0/$PKG/files/login_log.txt > login_log.txt 2>/dev/null || true
           tail -120 login_log.txt || true
           tools/gx.sh "dumpsys activity activities" > login_activities.txt 2>/dev/null || true
@@ -805,6 +807,8 @@ jobs:
             build_login.log
             appdata.tar
             appdata_list.txt
+            authsignin.json
+            member_resource_auth.json
             flows.mitm
             logs_dump.txt
             ls*.png
