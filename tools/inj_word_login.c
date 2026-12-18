@@ -880,33 +880,49 @@ static void do_login(JNIEnv *env) {
 
     if (code[0]) {
         sleep_s(2);
-        dec = current_decor(env, actname, sizeof(actname));
+        dec = find_decor_want(env, "Login", actname, sizeof(actname));
         log_kv("code act", actname);
         if (dec) {
-            int seen = 0;
-            jobject code_edit = find_edit_rec(env, dec, 0, 1, &seen);
-            if (!code_edit && seen == 1)
-                code_edit = find_edit_rec(env, dec, 0, 0, &seen);
-            log_kvi("edits", seen);
-            if (code_edit) {
-                int ok = set_edit_text(env, code_edit, code);
-                log_kvi("set code ok", ok);
-                (*env)->DeleteLocalRef(env, code_edit);
-                sleep_s(1);
-                int clicked = 0;
-                static const char *lwords[] = {"登录", "确认登录", "确定", "完成"};
-                for (int i = 0; i < 4 && !clicked; i++) {
-                    int budget = 4000;
-                    clicked = click_text_rec(env, dec, lwords[i], 0, &budget);
+            int vcode_id = get_r_id(env, loader, "he.d$h", "verify_code_text");
+            int btn_id = get_r_id(env, loader, "he.d$h", "login_or_rigister_btn");
+            jobject code_view = (vcode_id > 0) ? find_view_by_id_rec(env, dec, 0, vcode_id) : 0;
+            jobject btn_view = (btn_id > 0) ? find_view_by_id_rec(env, dec, 0, btn_id) : 0;
+            log_kvi("vcode id", vcode_id);
+            log_kvi("btn id", btn_id);
+            log_kvi("has code view", code_view ? 1 : 0);
+            log_kvi("has btn", btn_view ? 1 : 0);
+            jclass cl3 = (*env)->FindClass(env, "java/lang/ClassLoader");
+            jmethodID lc3 = cl3 ? (*env)->GetMethodID(env, cl3, "loadClass",
+                                                      "(Ljava/lang/String;)Ljava/lang/Class;") : 0;
+            jstring mc3 = (*env)->NewStringUTF(env, "ztest.MainOp");
+            jobject mo3 = (lc3 && mc3) ? (*env)->CallObjectMethod(env, loader, lc3, mc3) : 0;
+            if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); mo3 = 0; }
+            jmethodID ru3 = mo3 ? (*env)->GetStaticMethodID(env, (jclass)mo3, "runOnUi",
+                                 "(Landroid/view/View;ILjava/lang/String;Landroid/view/View;)V") : 0;
+            if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); ru3 = 0; }
+            if (ru3 && code_view && btn_view) {
+                jstring jc = (*env)->NewStringUTF(env, code);
+                (*env)->CallStaticVoidMethod(env, (jclass)mo3, ru3, code_view, 0, jc, btn_view);
+                if ((*env)->ExceptionCheck(env)) {
+                    (*env)->ExceptionDescribe(env);
+                    (*env)->ExceptionClear(env);
+                    log_line("code runOnUi exception");
+                } else {
+                    log_line("code runOnUi posted");
                 }
-                log_kvi("login click", clicked);
+                if (jc) (*env)->DeleteLocalRef(env, jc);
             } else {
-                log_line("no code edit");
+                log_line("code runOnUi unavailable");
             }
+            if (code_view) (*env)->DeleteLocalRef(env, code_view);
+            if (btn_view) (*env)->DeleteLocalRef(env, btn_view);
+            if (mo3) (*env)->DeleteLocalRef(env, mo3);
+            if (mc3) (*env)->DeleteLocalRef(env, mc3);
+            if (cl3) (*env)->DeleteLocalRef(env, cl3);
+            sleep_s(5);
+            dump_ui(env, "after_login");
             (*env)->DeleteLocalRef(env, dec);
         }
-        sleep_s(8);
-        dump_ui(env, "after_login");
         mark_done("login");
     }
     if (loader) (*env)->DeleteLocalRef(env, loader);
