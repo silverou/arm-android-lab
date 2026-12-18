@@ -153,22 +153,10 @@ static void call_bridge(JNIEnv *env, jobject loader, const char *method,
     if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); ih = 0; }
     if (!ih) { log_line("IHumanAndroid noload"); if (cn) (*env)->DeleteLocalRef(env, cn); if (cl) (*env)->DeleteLocalRef(env, cl); return; }
 
-    jmethodID m2 = (*env)->GetStaticMethodID(env, (jclass)ih, method,
-                                             "(Ljava/lang/String;)V");
     jmethodID m3 = (*env)->GetStaticMethodID(env, (jclass)ih, method,
                                              "(Ljava/lang/String;Ljava/lang/String;I)V");
-    if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); m2 = 0; m3 = 0; }
-    if (m2 && arg1) {
-        jstring a1 = (*env)->NewStringUTF(env, arg1);
-        (*env)->CallStaticVoidMethod(env, (jclass)ih, m2, a1);
-        if ((*env)->ExceptionCheck(env)) {
-            (*env)->ExceptionDescribe(env); (*env)->ExceptionClear(env);
-            log_kv(method, "EXCEPTION");
-        } else {
-            log_kv(method, "OK");
-        }
-        if (a1) (*env)->DeleteLocalRef(env, a1);
-    } else if (m3 && arg1 && arg2) {
+    if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); m3 = 0; }
+    if (m3 && arg1 && arg2) {
         jstring a1 = (*env)->NewStringUTF(env, arg1);
         jstring a2 = (*env)->NewStringUTF(env, arg2);
         (*env)->CallStaticVoidMethod(env, (jclass)ih, m3, a1, a2, 0);
@@ -236,7 +224,7 @@ static void do_login(JNIEnv *env) {
     if (!loader) { log_line("no loader"); mark_done("noldr"); return; }
 
     // send SMS first; loginWithMobile below drives the same account path.
-    call_bridge(env, loader, "sendSMSWithMobile", phone, 0);
+    call_bridge(env, loader, "sendSMSWithMobile", phone, "3");
     sleep_s(8);
     if (code[0]) {
         call_bridge(env, loader, "loginWithMobile", phone, code);
