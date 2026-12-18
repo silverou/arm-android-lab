@@ -584,6 +584,43 @@ static int check_privacy_rec(JNIEnv *env, jobject view, int depth) {
     return hit;
 }
 
+static jobject find_privacy_cb_rec(JNIEnv *env, jobject view, int depth) {
+    if (!view || depth > 40) return 0;
+    jclass cb = (*env)->FindClass(env, "android/widget/CheckBox");
+    jclass vg = (*env)->FindClass(env, "android/view/ViewGroup");
+    jclass tvc = (*env)->FindClass(env, "android/widget/TextView");
+    jobject res = 0;
+    if (cb && (*env)->IsInstanceOf(env, view, cb)) {
+        char text[256]; text[0] = 0;
+        if (tvc) {
+            jmethodID gt = (*env)->GetMethodID(env, tvc, "getText", "()Ljava/lang/CharSequence;");
+            if (gt) view_text(env, view, gt, text, sizeof(text));
+        }
+        if (str_has(text, "同意") || str_has(text, "Agree") || str_has(text, "Privacy"))
+            res = (*env)->NewLocalRef(env, view);
+    }
+    if (!res && vg && (*env)->IsInstanceOf(env, view, vg)) {
+        jmethodID gc = (*env)->GetMethodID(env, vg, "getChildCount", "()I");
+        jmethodID ga = (*env)->GetMethodID(env, vg, "getChildAt", "(I)Landroid/view/View;");
+        if (gc && ga) {
+            jint n = (*env)->CallIntMethod(env, view, gc);
+            if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); n = 0; }
+            for (jint i = 0; i < n && !res; i++) {
+                jobject ch = (*env)->CallObjectMethod(env, view, ga, i);
+                if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); break; }
+                if (ch) {
+                    res = find_privacy_cb_rec(env, ch, depth + 1);
+                    (*env)->DeleteLocalRef(env, ch);
+                }
+            }
+        }
+    }
+    if (cb) (*env)->DeleteLocalRef(env, cb);
+    if (vg) (*env)->DeleteLocalRef(env, vg);
+    if (tvc) (*env)->DeleteLocalRef(env, tvc);
+    return res;
+}
+
 static int get_r_id(JNIEnv *env, jobject loader, const char *cls, const char *field) {
     jclass cl = (*env)->FindClass(env, "java/lang/ClassLoader");
     jmethodID lc = cl ? (*env)->GetMethodID(env, cl, "loadClass",
@@ -792,12 +829,16 @@ static void do_login(JNIEnv *env) {
     jobject dec = find_decor_want(env, "Login", actname, sizeof(actname));
     log_kv("login act", actname);
     if (dec) {
-        int phone_id = get_r_id(env, loader, "he.d$h", "mobile_num");
-        int cb_id = get_r_id(env, loader, "he.d$h", "mobile_login_privacy");
+        int seen = 0;
+        jobject phone_edit = find_edit_by_hint_rec(env, dec, 0, "手机号", &seen);
+        jobject cb_view = find_privacy_cb_rec(env, dec, 0);
         int btn_id = get_r_id(env, loader, "he.d$h", "login_or_rigister_btn");
-        log_kvi("phone id", phone_id);
-        log_kvi("cb id", cb_id);
+        jobject btn_view = (btn_id > 0) ? find_view_by_id_rec(env, dec, 0, btn_id) : 0;
+        log_kvi("edits", seen);
         log_kvi("btn id", btn_id);
+        log_kvi("has phone", phone_edit ? 1 : 0);
+        log_kvi("has cb", cb_view ? 1 : 0);
+        log_kvi("has btn", btn_view ? 1 : 0);
         jclass cl2 = (*env)->FindClass(env, "java/lang/ClassLoader");
         jmethodID lc2 = cl2 ? (*env)->GetMethodID(env, cl2, "loadClass",
                                                   "(Ljava/lang/String;)Ljava/lang/Class;") : 0;
@@ -805,11 +846,11 @@ static void do_login(JNIEnv *env) {
         jobject mo = (lc2 && mc) ? (*env)->CallObjectMethod(env, loader, lc2, mc) : 0;
         if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); mo = 0; }
         jmethodID ru = mo ? (*env)->GetStaticMethodID(env, (jclass)mo, "runOnUi",
-                             "(Landroid/view/View;Ljava/lang/String;III)V") : 0;
+                             "(Landroid/view/View;Landroid/view/View;Ljava/lang/String;Landroid/view/View;)V") : 0;
         if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); ru = 0; }
-        if (ru && phone_id > 0 && cb_id > 0 && btn_id > 0) {
+        if (ru && phone_edit && cb_view && btn_view) {
             jstring jp = (*env)->NewStringUTF(env, phone);
-            (*env)->CallStaticVoidMethod(env, (jclass)mo, ru, dec, jp, phone_id, cb_id, btn_id);
+            (*env)->CallStaticVoidMethod(env, (jclass)mo, ru, phone_edit, cb_view, jp, btn_view);
             if ((*env)->ExceptionCheck(env)) {
                 (*env)->ExceptionDescribe(env);
                 (*env)->ExceptionClear(env);
@@ -821,6 +862,9 @@ static void do_login(JNIEnv *env) {
         } else {
             log_line("runOnUi unavailable");
         }
+        if (phone_edit) (*env)->DeleteLocalRef(env, phone_edit);
+        if (cb_view) (*env)->DeleteLocalRef(env, cb_view);
+        if (btn_view) (*env)->DeleteLocalRef(env, btn_view);
         if (mo) (*env)->DeleteLocalRef(env, mo);
         if (mc) (*env)->DeleteLocalRef(env, mc);
         if (cl2) (*env)->DeleteLocalRef(env, cl2);
