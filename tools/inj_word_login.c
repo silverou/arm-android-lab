@@ -223,14 +223,36 @@ static void do_login(JNIEnv *env) {
     jobject loader = get_app_loader(env, &app);
     if (!loader) { log_line("no loader"); mark_done("noldr"); return; }
 
-    // send SMS first; loginWithMobile below drives the same account path.
+    // Send SMS once, then poll the same app session for the user-supplied OTP
+    // (GitHub step writes files/login_code.txt) and submit immediately.
     call_bridge(env, loader, "sendSMSWithMobile", phone, "3");
-    sleep_s(8);
     if (code[0]) {
+        log_line("code already present; login immediately");
         call_bridge(env, loader, "loginWithMobile", phone, code);
         sleep_s(12);
+        mark_done("login");
+    } else {
+        log_line("waiting for OTP file");
+        for (int i = 0; i < 240; i++) {
+            sleep_s(2);
+            char c2[32];
+            int n2 = read_all(CODEF, c2, sizeof(c2));
+            if (n2 > 0) {
+                c2[n2] = 0; trim_eol(c2);
+                if (c2[0]) {
+                    log_kv("otp file", c2);
+                    call_bridge(env, loader, "loginWithMobile", phone, c2);
+                    sleep_s(12);
+                    mark_done("login");
+                    break;
+                }
+            }
+        }
+        if (code[0] == 0) {
+            log_line("otp timeout");
+            mark_done("timeout");
+        }
     }
-    mark_done(code[0] ? "login" : "sms");
     if (loader) (*env)->DeleteLocalRef(env, loader);
     if (app) (*env)->DeleteLocalRef(env, app);
 }
