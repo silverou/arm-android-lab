@@ -225,7 +225,8 @@ static void do_login(JNIEnv *env) {
 
     // Send SMS once, then poll the same app session for the user-supplied OTP
     // (GitHub step writes files/login_code.txt) and submit immediately.
-    call_bridge(env, loader, "sendSMSWithMobile", phone, "3");
+    // Signature is sendSMSWithMobile(type, phone, id): "1"=register-or-login.
+    call_bridge(env, loader, "sendSMSWithMobile", "1", phone);
     if (code[0]) {
         log_line("code already present; login immediately");
         call_bridge(env, loader, "loginWithMobile", phone, code);
