@@ -251,7 +251,7 @@ jobs:
           tools/gx.sh "pm path com.hongen.app.word"
 
       - name: mitm setup (guest-wide TLS capture)
-        if: ${{ inputs.mode == 'login' }}
+        if: ${{ false }}
         run: |
           set -x
           python3 -m pip install -q --break-system-packages mitmproxy >/dev/null 2>&1 || true
