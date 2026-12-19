@@ -359,6 +359,7 @@ jobs:
             tools/gx.sh "rm -f /data/user/0/$PKG/files/login_code.txt"
           fi
           tools/gx.sh "rm -f /data/user/0/$PKG/files/login_log.txt /data/user/0/$PKG/files/login_done"
+          sudo docker exec redroid /system/bin/rm -f /data/user/0/$PKG/files/login_code.txt /data/user/0/$PKG/files/login_log.txt /data/user/0/$PKG/files/login_done || true
           sudo docker exec redroid /system/bin/sh -c "chown -R $OWNER /data/user/0/$PKG/files; chmod 700 /data/user/0/$PKG/files; chmod 644 /data/user/0/$PKG/files/login_phone.txt; chmod 644 /data/user/0/$PKG/files/login_code.txt 2>/dev/null || true"
           sudo docker exec redroid /system/bin/sh -c "dd if=/data/local/tmp/liblogin_blob.bin of='$APK_PATH' bs=4096 seek=$((LIB_OFF/4096)) conv=notrunc 2>&1 | tail -1"
           sudo docker exec redroid /system/bin/sh -c "dd if=/data/local/tmp/needed_blob.bin of='$APK_PATH' bs=1 seek=$NEEDED_OFF conv=notrunc 2>&1 | tail -1"
@@ -368,13 +369,15 @@ jobs:
           tools/gx.sh "settings put system screen_off_timeout 2147483647" || true
           tools/gx.sh "svc power stayon true" || true
           tools/gx.sh "logcat -c" || true
+          OTP_SINCE=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          echo "OTP_SINCE=$OTP_SINCE"
           tools/gx.sh "am start -n $PKG/org.cocos2dx.lua.AppActivity"
           # OTP relay (Pinyin v129/v175): user reports the SMS code in chat,
           # it is posted as a comment on issue #1, and this same app session
           # picks it up and submits loginWithMobile without restarting.
           if [ -z "${{ inputs.sms_code }}" ]; then
             for relay in $(seq 1 180); do
-              code=$(GH_TOKEN="${{ github.token }}" python3 tools/word_otp_relay.py 1 "${{ github.actor }}" 2>/dev/null | tail -1 || true)
+              code=$(GH_TOKEN="${{ github.token }}" python3 tools/word_otp_relay.py 1 "${{ github.actor }}" "$OTP_SINCE" 2>/dev/null | tail -1 || true)
               if [ -n "$code" ]; then
                 echo "OTP_RELAY $code after $((relay*5))s"
                 printf '%s' "$code" > login_code.txt
