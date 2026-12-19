@@ -15,6 +15,7 @@ import urllib.request
 REPO = "silverou/arm-android-lab"
 issue = sys.argv[1] if len(sys.argv) > 1 else "1"
 actor = sys.argv[2] if len(sys.argv) > 2 else ""
+since = sys.argv[3] if len(sys.argv) > 3 else ""
 token = os.environ.get("GH_TOKEN", "")
 
 req = urllib.request.Request(
@@ -32,7 +33,10 @@ for attempt in range(5):
             body = (c.get("body") or "").strip()
             who = (c.get("user") or {}).get("login", "")
             if re.fullmatch(r"[0-9]{4,8}", body) and (not actor or who == actor):
-                found.append((c.get("created_at", ""), body))
+                created = c.get("created_at", "")
+                if since and created < since:
+                    continue
+                found.append((created, body))
         if found:
             found.sort(key=lambda x: x[0])
             print(found[-1][1])
