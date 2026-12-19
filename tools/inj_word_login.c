@@ -176,6 +176,29 @@ static void call_bridge(JNIEnv *env, jobject loader, const char *method,
     if (cl) (*env)->DeleteLocalRef(env, cl);
 }
 
+static int ticket_written(void) {
+    char buf[8192];
+    int n = read_all("/data/user/0/com.hongen.app.word/files/mmkv/ihuman_account_tmp",
+                     buf, sizeof(buf));
+    if (n < 8) return 0;
+    for (int i = 0; i + 7 < n; i++) {
+        if (buf[i] == 6 && buf[i+1] == 't' && buf[i+2] == 'i' &&
+            buf[i+3] == 'c' && buf[i+4] == 'k' && buf[i+5] == 'e' &&
+            buf[i+6] == 't') return 1;
+    }
+    return 0;
+}
+
+static void wait_login_ticket(void) {
+    int ok = 0;
+    for (int i = 0; i < 30; i++) {
+        sleep_s(1);
+        if (ticket_written()) { ok = 1; break; }
+    }
+    log_kv("ticket_written", ok ? "yes" : "no");
+    mark_done(ok ? "login_ok" : "login_fail");
+}
+
 static void do_login(JNIEnv *env) {
     char phone[64];
     int plen = read_all(PHONEF, phone, sizeof(phone));
@@ -230,9 +253,9 @@ static void do_login(JNIEnv *env) {
     if (code[0]) {
         log_line("code already present; login immediately");
         call_bridge(env, loader, "loginWithMobile", phone, code);
-        sleep_s(12);
-        mark_done("login");
+        wait_login_ticket();
     } else {
+        int got = 0;
         log_line("waiting for OTP file");
         for (int i = 0; i < 240; i++) {
             sleep_s(2);
@@ -243,13 +266,13 @@ static void do_login(JNIEnv *env) {
                 if (c2[0]) {
                     log_kv("otp file", c2);
                     call_bridge(env, loader, "loginWithMobile", phone, c2);
-                    sleep_s(12);
-                    mark_done("login");
+                    wait_login_ticket();
+                    got = 1;
                     break;
                 }
             }
         }
-        if (code[0] == 0) {
+        if (!got) {
             log_line("otp timeout");
             mark_done("timeout");
         }
