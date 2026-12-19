@@ -8,6 +8,7 @@ ticket is still fresh. Writes authsignin.json and member_resource_auth.json.
 """
 import hashlib
 import json
+import re
 import ssl
 import subprocess
 import sys
@@ -17,8 +18,8 @@ import urllib.request
 import zipfile
 
 PKG = "com.hongen.app.word"
-DEVICEID = "53a9ce21e9b1ad54d78ca0fdbe01f2e08d"
 MMKV = "/data/user/0/%s/files/mmkv/ihuman_account_tmp" % PKG
+DEVMMKV = "/data/user/0/%s/files/mmkv/ih_sdk_deviceId_sp_tag" % PKG
 AUTHSIGN_URL = "https://shizi-auth.ihuman.com/shizi_auth/v1/authsignin_v1"
 RESAUTH_URL = "https://resource-auth.ihuman.com/v1/get_resource_list"
 CTX = ssl._create_unverified_context()
@@ -55,7 +56,12 @@ def read_ticket():
     d = r.stdout
     ticket = get_str(d, "ticket")
     userid = get_str(d, "userid")
-    return ticket, userid
+    r2 = subprocess.run(
+        ["sudo", "docker", "exec", "redroid", "/system/bin/cat", DEVMMKV],
+        capture_output=True, timeout=30)
+    mm = re.search(rb"[0-9a-f]{32}", r2.stdout)
+    deviceid = mm.group(0).decode() if mm else None
+    return ticket, userid, deviceid
 
 
 def post_form(url, params):
@@ -71,7 +77,7 @@ def post_form(url, params):
         return json.loads(r.read().decode("utf-8", "replace"))
 
 
-def resource_body(ids_md5, extra):
+def resource_body(ids_md5, extra, deviceid):
     rl = [{"id": i, "md5": m} for i, m in ids_md5]
     fields = {
         "resource_list": json.dumps(rl, separators=(",", ":")),
@@ -79,7 +85,7 @@ def resource_body(ids_md5, extra):
         "channel": "origin",
         "appversion": "4.5.4",
         "session_type": "session",
-        "deviceid": DEVICEID,
+        "deviceid": deviceid,
         "unique_identification": "",
         "platform": "android",
         "timestamp": int(time.time()),
@@ -96,8 +102,8 @@ def resource_body(ids_md5, extra):
     return "{" + ",".join(parts) + "}"
 
 
-def resource_query(ids_md5, extra):
-    body = resource_body(ids_md5, extra)
+def resource_query(ids_md5, extra, deviceid):
+    body = resource_body(ids_md5, extra, deviceid)
     sign = hashlib.sha256(hashlib.md5(body.encode()).hexdigest().encode()).hexdigest()
     req = urllib.request.Request(
         RESAUTH_URL, data=body.encode(), method="POST",
@@ -114,14 +120,15 @@ def main():
         out["steps"].append(msg)
 
     try:
-        ticket, userid = read_ticket()
-        log("mmkv ticket_len=%s userid=%s" % (len(ticket or ""), userid))
-        if not ticket or not userid:
-            raise RuntimeError("missing ticket/userid in mmkv")
+        ticket, userid, deviceid = read_ticket()
+        log("mmkv ticket_len=%s userid=%s deviceid=%s" % (
+            len(ticket or ""), userid, deviceid))
+        if not ticket or not userid or not deviceid:
+            raise RuntimeError("missing ticket/userid/deviceid in mmkv")
 
         auth = post_form(AUTHSIGN_URL, {
             "appid": "1",
-            "deviceid": DEVICEID,
+            "deviceid": deviceid,
             "ticket": ticket,
             "timestamp": str(int(time.time())),
             "userid": userid,
@@ -147,18 +154,19 @@ def main():
         test = [(i, by_id[i]["md5"]) for i in ("zi_0022", "zi_0001") if i in by_id]
 
         combos = [
-            ("uid+session", {"userid": uid, "session": session}),
-            ("uid+utoken", {"userid": uid, "session": utoken}),
-            ("uid+session+utoken", {"userid": uid, "session": session, "utoken": utoken}),
-            ("uid+session+utoken_swapped", {"userid": uid, "session": utoken, "utoken": session}),
-            ("uid+utoken_as_utoken", {"userid": uid, "utoken": utoken}),
+            ("uid+utoken_st_utoken", {"userid": uid, "session": utoken,
+                                      "session_type": "utoken"}),
+            ("uid+session_st_session", {"userid": uid, "session": session}),
+            ("uid+utoken_st_utoken+utoken", {"userid": uid, "session": utoken,
+                                             "session_type": "utoken",
+                                             "utoken": utoken}),
         ]
         chosen = None
         chosen_name = None
         probe = {}
         for name, extra in combos:
             try:
-                resp = resource_query(test, extra)
+                resp = resource_query(test, extra, deviceid)
             except Exception as e:
                 log("probe %s exc %r" % (name, e))
                 continue
@@ -185,7 +193,7 @@ def main():
             return 0
 
         all_ids = [(s["id"], s["md5"]) for s in summary]
-        resp = resource_query(all_ids, chosen)
+        resp = resource_query(all_ids, chosen, deviceid)
         out["resource_auth"] = resp
         items = (resp.get("result") or {}).get("resource_list") or []
         urls = [x for x in items if x.get("url")]
